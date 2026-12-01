@@ -19,11 +19,12 @@ def test_sandbox_executes_python_code(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert result.timed_out is False
 
+
 def test_sandbox_captures_runtime_error(tmp_path: Path) -> None:
     sandbox = DockerSandbox()
 
     result = sandbox.run(
-        code = 'print(10/0)',
+        code="print(10/0)",
         workdir=tmp_path,
         config=SandboxConfig(),
     )
@@ -31,6 +32,7 @@ def test_sandbox_captures_runtime_error(tmp_path: Path) -> None:
     assert "ZeroDivisionError" in result.stderr
     assert result.exit_code != 0
     assert result.timed_out is False
+
 
 def test_sandbox_captures_syntax_error(tmp_path: Path) -> None:
     sandbox = DockerSandbox()
@@ -45,6 +47,7 @@ def test_sandbox_captures_syntax_error(tmp_path: Path) -> None:
     assert result.exit_code != 0
     assert result.timed_out is False
 
+
 def test_sandbox_stops_execution_after_timeout(tmp_path: Path) -> None:
     sandbox = DockerSandbox()
 
@@ -56,7 +59,9 @@ def test_sandbox_stops_execution_after_timeout(tmp_path: Path) -> None:
 
     assert result.timed_out is True
 
+
 # Container Cleanup Tests
+
 
 def test_container_is_removed_after_execution(tmp_path: Path) -> None:
     client = docker.from_env()
@@ -78,6 +83,7 @@ def test_container_is_removed_after_execution(tmp_path: Path) -> None:
 
     assert len(containers) == 0
 
+
 def test_container_is_removed_after_execution_error(tmp_path: Path) -> None:
     client = docker.from_env()
     sandbox = DockerSandbox()
@@ -96,6 +102,7 @@ def test_container_is_removed_after_execution_error(tmp_path: Path) -> None:
     )
 
     assert len(containers) == 0
+
 
 def test_container_is_removed_after_timeout(tmp_path: Path) -> None:
     client = docker.from_env()
@@ -116,7 +123,9 @@ def test_container_is_removed_after_timeout(tmp_path: Path) -> None:
 
     assert len(containers) == 0
 
+
 # Resource Limit Testing
+
 
 def test_sandbox_configures_memory_limit(tmp_path: Path) -> None:
     sandbox = DockerSandbox()
@@ -129,6 +138,7 @@ def test_sandbox_configures_memory_limit(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
 
+
 def test_sandbox_enforces_cpu_limit(tmp_path: Path) -> None:
     sandbox = DockerSandbox()
 
@@ -140,7 +150,9 @@ def test_sandbox_enforces_cpu_limit(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
 
+
 # We need to ensure that the generated file is accessible outside the Docker container.
+
 
 def test_sandbox_creates_workdir(tmp_path: Path) -> None:
     sandbox = DockerSandbox()
@@ -157,7 +169,9 @@ def test_sandbox_creates_workdir(tmp_path: Path) -> None:
     assert workdir.exists()
     assert workdir.is_dir()
 
-# Test for file extraction from sandbox    
+
+# Test for file extraction from sandbox
+
 
 def test_artifact_reported_with_size(tmp_path: Path) -> None:
     sandbox = DockerSandbox()
@@ -171,16 +185,15 @@ def test_artifact_reported_with_size(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert result.artifacts == {"out.txt": 3}
 
+
 # Extra dependency installation
+
 
 def test_sandbox_installs_extra_package(tmp_path: Path) -> None:
     sandbox = DockerSandbox()
 
     result = sandbox.run(
-        code=(
-            "import tabulate\n"
-            "print(tabulate.tabulate([[1, 2], [3, 4]]))"
-        ),
+        code=("import tabulate\nprint(tabulate.tabulate([[1, 2], [3, 4]]))"),
         workdir=tmp_path,
         config=SandboxConfig(
             packages=["tabulate"],
@@ -192,7 +205,9 @@ def test_sandbox_installs_extra_package(tmp_path: Path) -> None:
     assert "1" in result.stdout
     assert "3" in result.stdout
 
+
 # Testing network in docker
+
 
 def test_sandbox_blocks_network_access(tmp_path: Path) -> None:
     sandbox = DockerSandbox()
@@ -216,6 +231,7 @@ def test_sandbox_blocks_network_access(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "NETWORK_ACCESS_BLOCKED" in result.stdout
 
+
 def test_sandbox_allows_network_access(tmp_path: Path) -> None:
     sandbox = DockerSandbox()
 
@@ -236,7 +252,9 @@ def test_sandbox_allows_network_access(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "200" in result.stdout
 
+
 # Actual Memory Limit Enforcement
+
 
 def test_sandbox_enforces_memory_limit(tmp_path: Path) -> None:
     sandbox = DockerSandbox()

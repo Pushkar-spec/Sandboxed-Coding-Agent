@@ -1,4 +1,3 @@
-
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -55,7 +54,9 @@ def test_sandbox_passes_cpu_limit_to_docker(mock_from_env: MagicMock, tmp_path: 
 
     assert docker_args["nano_cpus"] == 500_000_000
 
+
 # Network isolation tests
+
 
 @patch("codeagent.sandbox.docker_sandbox.docker.from_env")
 def test_sandbox_disables_network_by_default(
@@ -111,6 +112,7 @@ def test_sandbox_enables_network_when_configured(
 
 # Output Handling Testing
 
+
 @patch("codeagent.sandbox.docker_sandbox.docker.from_env")
 def test_sandbox_captures_stdout_and_stderr(
     mock_from_env: MagicMock,
@@ -122,11 +124,7 @@ def test_sandbox_captures_stdout_and_stderr(
     mock_client.containers.run.return_value = mock_container
     mock_container.status = "exited"
     mock_container.wait.return_value = {"StatusCode": 0}
-    mock_container.attrs = {
-        "State": {
-            "OOMKilled": False
-        }
-    }
+    mock_container.attrs = {"State": {"OOMKilled": False}}
 
     def mock_logs(stdout: bool, stderr: bool) -> bytes:
         if stdout:
@@ -147,6 +145,7 @@ def test_sandbox_captures_stdout_and_stderr(
 
     assert result.stdout == "Hello from stdout"
     assert result.stderr == "Warning from stderr"
+
 
 @patch("codeagent.sandbox.docker_sandbox.docker.from_env")
 def test_sandbox_truncates_large_output(
@@ -175,6 +174,7 @@ def test_sandbox_truncates_large_output(
     )
     assert len(result.stdout) == 100_000
 
+
 @patch("codeagent.sandbox.docker_sandbox.docker.from_env")
 def test_sandbox_returns_correct_exit_code(
     mock_from_env: MagicMock,
@@ -198,7 +198,9 @@ def test_sandbox_returns_correct_exit_code(
 
     assert result.exit_code == 1
 
+
 # Docker Failure Handling
+
 
 @patch("codeagent.sandbox.docker_sandbox.docker.from_env")
 def test_sandbox_handles_missing_image(
@@ -206,9 +208,7 @@ def test_sandbox_handles_missing_image(
     tmp_path: Path,
 ) -> None:
     mock_client = mock_from_env.return_value
-    mock_client.containers.run.side_effect = docker.errors.ImageNotFound(
-        "Image not found"
-    )
+    mock_client.containers.run.side_effect = docker.errors.ImageNotFound("Image not found")
 
     sandbox = DockerSandbox(image="nonexistent-image:latest")
 
@@ -221,14 +221,13 @@ def test_sandbox_handles_missing_image(
     assert result.exit_code == 1
     assert "Docker image not found" in result.stderr
 
+
 @patch("codeagent.sandbox.docker_sandbox.docker.from_env")
 def test_sandbox_handles_docker_unavailable(
     mock_from_env: MagicMock,
     tmp_path: Path,
 ) -> None:
-    mock_from_env.side_effect = docker.errors.DockerException(
-        "Docker Engine unavailable"
-    )
+    mock_from_env.side_effect = docker.errors.DockerException("Docker Engine unavailable")
 
     with pytest.raises(docker.errors.DockerException):
         DockerSandbox()

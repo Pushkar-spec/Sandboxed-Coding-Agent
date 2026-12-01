@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from codeagent.domain.model import Complexity, SandboxConfig, TaskSpec
+from codeagent.domain.model import Complexity, SandboxConfig, TaskAnalysis, TaskSpec
 
 
 @dataclass(frozen=True)
@@ -9,6 +9,7 @@ class Profile:
     timeout_s: int
     memory_limit_mb: int
     cpu_limit: float
+
 
 """
 frozen=True simply means:Once you create a profile, you cannot change its values.
@@ -35,7 +36,8 @@ PROFILES: dict[Complexity, Profile] = {
     ),
 }
 
-def default_spec(task: str) -> TaskSpec: # for fallback -> if analyzer fails.
+
+def default_spec(task: str) -> TaskSpec:  # for fallback -> if analyzer fails.
     """Return a standard fallback specification when task analysis is unavailable."""
 
     profile = PROFILES[Complexity.STANDARD]
@@ -48,6 +50,27 @@ def default_spec(task: str) -> TaskSpec: # for fallback -> if analyzer fails.
             timeout_s=profile.timeout_s,
             memory_limit_mb=profile.memory_limit_mb,
             cpu_limit=profile.cpu_limit,
-            network_enabled=True,
+            network_enabled=False,
+        ),
+    )
+
+
+def task_spec_from_analysis(analysis: TaskAnalysis) -> TaskSpec:
+    """Convert validated task analysis into an application-controlled TaskSpec."""
+
+    profile = PROFILES[analysis.complexity]
+
+    return TaskSpec(
+        task=analysis.normalized_task,
+        complexity=analysis.complexity,
+        acceptance_criteria=analysis.acceptance_criteria,
+        assumptions=analysis.assumptions,
+        expected_artifacts=analysis.expected_artifacts,
+        max_attempts=profile.max_attempts,
+        sandbox=SandboxConfig(
+            timeout_s=profile.timeout_s,
+            memory_limit_mb=profile.memory_limit_mb,
+            cpu_limit=profile.cpu_limit,
+            network_enabled=False,
         ),
     )

@@ -15,6 +15,7 @@ def create_mock_gemini_client() -> MagicMock:
 
     return client
 
+
 def test_gemini_llm_returns_structured_response() -> None:
     mock_client = create_mock_gemini_client()
 
@@ -35,6 +36,7 @@ def test_gemini_llm_returns_structured_response() -> None:
     assert response.output_tokens == 5
 
     assert mock_client.models.generate_content.called
+
 
 def test_gemini_llm_sends_correct_request() -> None:
     mock_client = create_mock_gemini_client()
@@ -77,6 +79,7 @@ def test_gemini_llm_sends_correct_request() -> None:
     assert contents[1].role == "model"
     assert contents[1].parts[0].text == "I will write a Python function."
 
+
 def test_gemini_llm_handles_missing_usage_metadata() -> None:
     mock_client = MagicMock()
 
@@ -97,4 +100,5 @@ def test_gemini_llm_handles_missing_usage_metadata() -> None:
 
     assert response.text == "print('Hello')"
     assert response.input_tokens == 0
+
     assert response.output_tokens == 0

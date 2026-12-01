@@ -30,7 +30,7 @@ class DockerSandbox:  # it is the adapter for the port we created in port.py
                 artifacts[relative_path] = path.stat().st_size
 
         return artifacts
-    
+
     def run(
         self,
         code: str,
@@ -43,14 +43,13 @@ class DockerSandbox:  # it is the adapter for the port we created in port.py
         code_file = workdir / "main.py"
         code_file.write_text(code, encoding="utf-8")
 
-        container: Container | None = None  # It means the variable can hold 
+        container: Container | None = None  # It means the variable can hold
         # either a Docker Container object or None.
         start_time = time.monotonic()
 
         try:
             container = self.client.containers.run(
                 image=self.image,
-
                 command=[
                     "python",
                     "-c",
@@ -70,7 +69,6 @@ class DockerSandbox:  # it is the adapter for the port we created in port.py
                     ),
                     *config.packages,
                 ],
-
                 working_dir="/workspace",
                 volumes={
                     str(workdir): {
@@ -79,9 +77,7 @@ class DockerSandbox:  # it is the adapter for the port we created in port.py
                     }
                 },
                 detach=True,
-                network_mode=(
-                    "bridge" if config.network_enabled or config.packages else "none"
-                ),
+                network_mode=("bridge" if config.network_enabled or config.packages else "none"),
                 # We added config.packages because it tells Docker which additional Python libraries
                 #  the user wants installed before their code executes.
                 mem_limit=f"{config.memory_limit_mb}m",
@@ -96,10 +92,10 @@ class DockerSandbox:  # it is the adapter for the port we created in port.py
             try:
                 deadline = time.monotonic() + config.timeout_s
 
-                while True :
+                while True:
                     container.reload()
 
-                    if container.status == 'exited':
+                    if container.status == "exited":
                         break
                     if time.monotonic() >= deadline:
                         container.kill()
@@ -123,13 +119,9 @@ class DockerSandbox:  # it is the adapter for the port we created in port.py
                     duration_s=time.monotonic() - start_time,
                     exit_code=1,
                 )
-            
-            logs = container.logs(stdout=True, stderr=False).decode(
-                "utf-8", errors="replace"
-            )
-            error_logs = container.logs(stdout=False, stderr=True).decode(
-                "utf-8", errors="replace"
-            )
+
+            logs = container.logs(stdout=True, stderr=False).decode("utf-8", errors="replace")
+            error_logs = container.logs(stdout=False, stderr=True).decode("utf-8", errors="replace")
 
             exit_code = result.get("StatusCode", 1)
             if oom_killed:
