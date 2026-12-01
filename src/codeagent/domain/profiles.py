@@ -66,6 +66,7 @@ def task_spec_from_analysis(analysis: TaskAnalysis) -> TaskSpec:
         acceptance_criteria=analysis.acceptance_criteria,
         assumptions=analysis.assumptions,
         expected_artifacts=analysis.expected_artifacts,
+        unresolved_ambiguities=analysis.unresolved_ambiguities,
         max_attempts=profile.max_attempts,
         sandbox=SandboxConfig(
             timeout_s=profile.timeout_s,
