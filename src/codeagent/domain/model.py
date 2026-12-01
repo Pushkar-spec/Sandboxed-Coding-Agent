@@ -54,6 +54,7 @@ class TaskSpec(BaseModel):  # for fallback
     acceptance_criteria: tuple[str, ...] = ()
     assumptions: tuple[str, ...] = ()
     expected_artifacts: tuple[str, ...] = ()
+    unresolved_ambiguities: tuple[str, ...] = ()
     max_attempts: int = Field(default=4, gt=0)
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
 
