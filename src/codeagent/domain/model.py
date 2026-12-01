@@ -78,3 +78,50 @@ class TaskAnalysis(BaseModel):
         return value
 
     # cls -> refers to taskanalysis class
+
+
+class FailureKind(StrEnum):
+    """Categories of failures during an agent attempt."""
+
+    GENERATION_ERROR = "generation_error"
+    EXECUTION_ERROR = "execution_error"
+    TIMEOUT = "timeout"
+    OUT_OF_MEMORY = "out_of_memory"
+    SANDBOX_ERROR = "sandbox_error"
+    EVALUATION_FAILED = "evaluation_failed"
+
+
+class RunStatus(StrEnum):
+    """Terminal status of an agent run."""
+
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class EvaluationReport(BaseModel):
+    """Result of evaluating generated code against task requirements."""
+
+    passed: bool
+    feedback: tuple[str, ...] = ()
+    failed_criteria: tuple[str, ...] = ()
+
+
+class AttemptRecord(BaseModel):
+    """Record of one code-generation and execution attempt."""
+
+    attempt_number: int = Field(gt=0)
+    generated_code: str | None = None
+    sandbox_result: SandboxResult | None = None
+    evaluation: EvaluationReport | None = None
+    failure_kind: FailureKind | None = None
+    failure_message: str | None = None
+
+
+class RunResult(BaseModel):
+    """Final outcome of a coding-agent run."""
+
+    task_spec: TaskSpec
+    status: RunStatus
+    attempts: tuple[AttemptRecord, ...] = ()
+    final_code: str | None = None
+    error_message: str | None = None
