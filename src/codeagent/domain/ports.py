@@ -16,6 +16,7 @@ class Sandbox(Protocol):
         # ... -> Ellipsis, Here, they indicate that the method body is intentionally omitted.
         # The protocol describes the required method but doesn't implement its behavior.
 
+
 class LLM(Protocol):
     """Contract for interacting with a language model."""
 

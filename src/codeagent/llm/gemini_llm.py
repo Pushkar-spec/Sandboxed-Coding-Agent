@@ -16,9 +16,7 @@ class GeminiLLM:
         client: Client | None = None,
     ) -> None:
         self.model = model
-        self.client = client or genai.Client(
-            api_key=api_key or os.getenv("CODEAGENT_LLM_API_KEY")
-        )
+        self.client = client or genai.Client(api_key=api_key or os.getenv("CODEAGENT_LLM_API_KEY"))
 
     def complete(
         self,
@@ -46,10 +44,6 @@ class GeminiLLM:
 
         return LLMResponse(
             text=response.text or "",
-            input_tokens=(
-                usage.prompt_token_count or 0 if usage else 0
-            ),
-            output_tokens=(
-                usage.candidates_token_count or 0 if usage else 0
-            ),
+            input_tokens=(usage.prompt_token_count or 0 if usage else 0),
+            output_tokens=(usage.candidates_token_count or 0 if usage else 0),
         )

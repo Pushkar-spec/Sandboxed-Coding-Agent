@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class SandboxConfig(BaseModel):
@@ -16,7 +16,6 @@ class SandboxConfig(BaseModel):
     packages: list[str] = Field(default_factory=list)
 
 
-
 class SandboxResult(BaseModel):
     """Structured outcome of a sandbox execution."""
 
@@ -28,21 +27,26 @@ class SandboxResult(BaseModel):
     artifacts: dict[str, int] = Field(default_factory=dict)
     oom_killed: bool = False
 
+
 class Complexity(StrEnum):
     SIMPLE = "simple"
     STANDARD = "standard"
     COMPLEX = "complex"
 
+
 class Message(BaseModel):
     role: str
     content: str
+
 
 class LLMResponse(BaseModel):
     text: str
     input_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
 
+
 # input_tokens and output_tokens: Help us track API usage and eventually estimate costs.
+
 
 class TaskSpec(BaseModel):  # for fallback
     task: str
@@ -52,3 +56,25 @@ class TaskSpec(BaseModel):  # for fallback
     expected_artifacts: tuple[str, ...] = ()
     max_attempts: int = Field(default=4, gt=0)
     sandbox: SandboxConfig = Field(default_factory=SandboxConfig)
+
+
+class TaskAnalysis(BaseModel):
+    """Structured understanding of a user's coding task."""
+
+    normalized_task: str = Field(min_length=1)
+    complexity: Complexity
+
+    acceptance_criteria: tuple[str, ...] = ()
+    assumptions: tuple[str, ...] = ()
+    expected_artifacts: tuple[str, ...] = ()
+    unresolved_ambiguities: tuple[str, ...] = ()
+
+    @field_validator("normalized_task")
+    @classmethod
+    def validate_normalized_task(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("normalized_task cannot be empty")
+        return value
+
+    # cls -> refers to taskanalysis class
