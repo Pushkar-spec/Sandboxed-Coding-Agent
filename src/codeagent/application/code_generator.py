@@ -88,7 +88,7 @@ Return the complete Python implementation.
             raise ValueError("The model returned an empty response.")
 
         pattern = r"```[a-zA-Z0-9_-]*\s*\n(.*?)```"
-        matches = re.findall(pattern, text, flags=re.DOTALL)
+        matches: list[str] = re.findall(pattern, text, flags=re.DOTALL)
 
         if len(matches) > 1:
             raise ValueError("Multiple code blocks were returned.")

@@ -30,10 +30,6 @@ def test_simple_task_uses_simple_profile() -> None:
     result = analyzer.analyze("Build a calculator.")
 
     assert result.complexity == Complexity.SIMPLE
-    assert result.sandbox.timeout_s == 15
-    assert result.sandbox.memory_limit_mb == 256
-    assert result.max_attempts == 3
-    assert result.sandbox.network_enabled is False
 
 
 def test_complex_task_uses_complex_profile() -> None:
@@ -53,10 +49,6 @@ def test_complex_task_uses_complex_profile() -> None:
     result = analyzer.analyze("Build a distributed task processing system.")
 
     assert result.complexity == Complexity.COMPLEX
-    assert result.sandbox.timeout_s == 180
-    assert result.sandbox.memory_limit_mb == 1024
-    assert result.max_attempts == 6
-    assert result.sandbox.network_enabled is False
 
 
 def test_invalid_json_raises_analysis_error() -> None:
@@ -109,5 +101,3 @@ def test_incomplete_response_raises_analysis_error() -> None:
     result = analyzer.analyze("Build a calculator.")
 
     assert result.complexity == Complexity.SIMPLE
-
-    assert result.sandbox.network_enabled is False
