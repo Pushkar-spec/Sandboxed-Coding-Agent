@@ -124,3 +124,19 @@ class RunResult(BaseModel):
     attempts: tuple[AttemptRecord, ...] = ()
     final_code: str | None = None
     error_message: str | None = None
+
+
+class TestFailure(BaseModel):
+    test: str
+    message: str
+
+
+class TestSuiteReport(BaseModel):
+    """Structured test suite execution report."""
+    __test__ = False
+    passed: bool
+    total_tests: int = Field(ge=0)
+    passed_tests: int = Field(ge=0)
+    failed_tests: int = Field(ge=0)
+    failures: tuple[TestFailure, ...] = ()
+
