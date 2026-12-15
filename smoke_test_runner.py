@@ -1,4 +1,3 @@
-
 from codeagent.application.test_suite_runner import TestSuiteRunner
 from codeagent.domain.model import SandboxConfig
 from codeagent.sandbox.docker_sandbox import DockerSandbox
@@ -10,7 +9,7 @@ def add(a, b):
     return a + b
 """
 
-test_harness = '''
+test_harness = """
 import json
 import sys
 import unittest
@@ -48,7 +47,7 @@ report = {
 print("CODEAGENT_TEST_REPORT:" + json.dumps(report))
 
 sys.exit(0 if report["passed"] else 1)
-'''
+"""
 
 result = runner.run(
     solution_code=solution_code,

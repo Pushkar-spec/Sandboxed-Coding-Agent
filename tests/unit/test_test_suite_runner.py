@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 from codeagent.application.test_suite_runner import TestSuiteRunner

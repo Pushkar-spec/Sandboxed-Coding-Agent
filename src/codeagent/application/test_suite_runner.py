@@ -1,4 +1,3 @@
-
 import tempfile
 from pathlib import Path
 
@@ -19,10 +18,8 @@ class TestSuiteRunner:
         test_harness: str,
         config: SandboxConfig,
     ) -> SandboxResult:
-    # Creates a temporary directory for this particular test run.
-        with tempfile.TemporaryDirectory( 
-            prefix="codeagent-tests-"
-        ) as temp_dir:
+        # Creates a temporary directory for this particular test run.
+        with tempfile.TemporaryDirectory(prefix="codeagent-tests-") as temp_dir:
             workdir = Path(temp_dir)
 
             solution_path = workdir / "solution.py"
