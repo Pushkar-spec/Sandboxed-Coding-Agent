@@ -1,4 +1,3 @@
-
 import json
 
 from pydantic import ValidationError
@@ -13,15 +12,11 @@ class TestReportParser:
 
     def parse(self, stdout: str) -> TestSuiteReport:
         reports = [
-            line[len(self.PREFIX):]
-            for line in stdout.splitlines()
-            if line.startswith(self.PREFIX)
+            line[len(self.PREFIX) :] for line in stdout.splitlines() if line.startswith(self.PREFIX)
         ]
 
         if len(reports) != 1:
-            raise ValueError(
-                "Expected exactly one test report in sandbox output."
-            )
+            raise ValueError("Expected exactly one test report in sandbox output.")
 
         try:
             data = json.loads(reports[0])
@@ -35,9 +30,7 @@ class TestReportParser:
         if report.failed_tests != len(report.failures):
             raise ValueError("Failure count does not match failure details.")
 
-        if report.passed != (
-            report.total_tests > 0 and report.failed_tests == 0
-        ):
+        if report.passed != (report.total_tests > 0 and report.failed_tests == 0):
             raise ValueError("Test report status is inconsistent.")
 
         return report

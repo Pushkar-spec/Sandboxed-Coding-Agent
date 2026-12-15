@@ -127,16 +127,17 @@ class RunResult(BaseModel):
 
 
 class TestFailure(BaseModel):
+    __test__ = False
     test: str
     message: str
 
 
 class TestSuiteReport(BaseModel):
     """Structured test suite execution report."""
+
     __test__ = False
     passed: bool
     total_tests: int = Field(ge=0)
     passed_tests: int = Field(ge=0)
     failed_tests: int = Field(ge=0)
     failures: tuple[TestFailure, ...] = ()
-
