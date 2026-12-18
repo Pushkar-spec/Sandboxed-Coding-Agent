@@ -16,3 +16,11 @@ class RepositoryIndex(BaseModel):
 
     root: Path
     files: tuple[FileMetadata, ...] = ()
+
+
+class RepositoryContext(BaseModel):
+    """Task-specific repository information for downstream components."""
+
+    root: Path
+    task: str
+    relevant_files: tuple[Path, ...] = ()
