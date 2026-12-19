@@ -10,12 +10,10 @@ class Evaluator:
     def __init__(
         self,
         process_evaluator: ProcessEvaluator | None = None,
-        # object of ProcessEvaluator is created, it can be none as well, if nothing given then its none.
         artifact_evaluator: ArtifactEvaluator | None = None,
         test_suite_evaluator: TestSuiteEvaluator | None = None,
     ) -> None:
         self.process_evaluator = process_evaluator or ProcessEvaluator()
-        # if we provide none, python creates a new ProcessEvaluator() object
         self.artifact_evaluator = artifact_evaluator or ArtifactEvaluator()
         self.test_suite_evaluator = test_suite_evaluator or TestSuiteEvaluator()
 
