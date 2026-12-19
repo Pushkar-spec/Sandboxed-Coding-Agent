@@ -39,3 +39,10 @@ class FileReadFailure(BaseModel):
 
     path: Path
     reason: str
+
+
+class FileReadResult(BaseModel):
+    """Store successful file reads and read failures."""
+
+    files: tuple[FileContent, ...] = ()
+    failures: tuple[FileReadFailure, ...] = ()
