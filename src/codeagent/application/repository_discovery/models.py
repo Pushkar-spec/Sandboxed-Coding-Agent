@@ -18,14 +18,6 @@ class RepositoryIndex(BaseModel):
     files: tuple[FileMetadata, ...] = ()
 
 
-class RepositoryContext(BaseModel):
-    """Task-specific repository information for downstream components."""
-
-    root: Path
-    task: str
-    relevant_files: tuple[Path, ...] = ()
-
-
 class FileContent(BaseModel):
     """Represent the contents of a repository file."""
 
@@ -46,3 +38,13 @@ class FileReadResult(BaseModel):
 
     files: tuple[FileContent, ...] = ()
     failures: tuple[FileReadFailure, ...] = ()
+
+
+class RepositoryContext(BaseModel):
+    """Task-specific repository information for downstream components."""
+
+    root: Path
+    task: str
+    relevant_files: tuple[Path, ...] = ()
+    file_contents: tuple[FileContent, ...] = ()
+    read_failures: tuple[FileReadFailure, ...] = ()
