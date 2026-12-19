@@ -24,3 +24,18 @@ class RepositoryContext(BaseModel):
     root: Path
     task: str
     relevant_files: tuple[Path, ...] = ()
+
+
+class FileContent(BaseModel):
+    """Represent the contents of a repository file."""
+
+    path: Path
+    content: str
+    size_bytes: int = Field(ge=0)
+
+
+class FileReadFailure(BaseModel):
+    """Represent a file that could not be read."""
+
+    path: Path
+    reason: str
