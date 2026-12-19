@@ -20,17 +20,24 @@ class RepositoryDiscovery:
     def __init__(
         self,
         scanner: RepositoryScanner | None = None,
+        index_builder: RepositoryIndexBuilder | None = None,
         retriever: RepositoryRetriever | None = None,
     ) -> None:
-        self.scanner = scanner or RepositoryScanner()
-        self.retriever = retriever or RepositoryRetriever()
-        self.index_builder = RepositoryIndexBuilder()
+        self.scanner = scanner if scanner is not None else RepositoryScanner()
+        self.index_builder = (
+            index_builder if index_builder is not None else RepositoryIndexBuilder()
+        )
+        self.retriever = retriever if retriever is not None else RepositoryRetriever()
 
     def discover(self, root: Path, task: str) -> RepositoryContext:
-        """Build task-specific context from a repository."""
+        """Discover a repository and build task-specific context."""
+
+        root = root.resolve()
 
         paths = self.scanner.scan(root)
+
         index = self.index_builder.build(root, paths)
+
         relevant_files = self.retriever.retrieve(task, index)
 
         return RepositoryContext(
