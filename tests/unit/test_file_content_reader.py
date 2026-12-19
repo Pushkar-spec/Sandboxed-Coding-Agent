@@ -115,3 +115,41 @@ def test_reader_rejects_symlink_outside_repository(
     assert result.files == ()
     assert len(result.failures) == 1
     assert "escapes" in result.failures[0].reason.lower()
+
+
+def test_reader_rejects_oversized_file(tmp_path: Path) -> None:
+    file_path = tmp_path / "large.txt"
+    file_path.write_text("x" * 1_000_001, encoding="utf-8")
+
+    reader = FileContentReader()
+
+    result = reader.read(tmp_path, (Path("large.txt"),))
+
+    assert result.files == ()
+    assert len(result.failures) == 1
+    assert "size" in result.failures[0].reason.lower()
+
+
+def test_reader_rejects_binary_file(tmp_path: Path) -> None:
+    file_path = tmp_path / "image.bin"
+    file_path.write_bytes(b"\x00\x01\x02\x03")
+
+    reader = FileContentReader()
+
+    result = reader.read(tmp_path, (Path("image.bin"),))
+
+    assert result.files == ()
+    assert len(result.failures) == 1
+    assert "binary" in result.failures[0].reason.lower()
+
+
+def test_reader_accepts_valid_text_file(tmp_path: Path) -> None:
+    file_path = tmp_path / "hello.py"
+    file_path.write_text("print('Hello World')", encoding="utf-8")
+
+    reader = FileContentReader()
+
+    result = reader.read(tmp_path, (Path("hello.py"),))
+
+    assert len(result.files) == 1
+    assert result.files[0].content == "print('Hello World')"
