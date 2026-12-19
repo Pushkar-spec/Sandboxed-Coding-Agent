@@ -15,17 +15,26 @@ class FileContentReader:
         root: Path,
         paths: tuple[Path, ...],
     ) -> FileReadResult:
-        """Read selected files and return successful reads and failures."""
+        """Read selected files while preventing repository path escape."""
 
-        root = root.resolve()
+        root = root.resolve(strict=True)
 
         files: list[FileContent] = []
         failures: list[FileReadFailure] = []
 
         for relative_path in paths:
-            absolute_path = root / relative_path
-
             try:
+                if relative_path.is_absolute():
+                    raise ValueError("Absolute paths are not allowed")
+
+                absolute_path = (root / relative_path).resolve(strict=True)
+
+                if not absolute_path.is_relative_to(root):
+                    raise ValueError("Path escapes the repository root")
+
+                if not absolute_path.is_file():
+                    raise ValueError("Path is not a regular file")
+
                 content_bytes = absolute_path.read_bytes()
                 content = content_bytes.decode("utf-8")
 
@@ -37,7 +46,7 @@ class FileContentReader:
                     )
                 )
 
-            except (OSError, UnicodeDecodeError) as error:
+            except (OSError, UnicodeDecodeError, ValueError) as error:
                 failures.append(
                     FileReadFailure(
                         path=relative_path,

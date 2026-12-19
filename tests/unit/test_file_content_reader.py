@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from codeagent.application.repository_discovery.content_reader import (
     FileContentReader,
 )
@@ -56,3 +58,60 @@ def test_reader_handles_empty_paths(tmp_path: Path) -> None:
 
     assert result.files == ()
     assert result.failures == ()
+
+
+def test_reader_rejects_path_traversal(tmp_path: Path) -> None:
+    outside_file = tmp_path.parent / "outside_secret.txt"
+    outside_file.write_text("secret data", encoding="utf-8")
+
+    reader = FileContentReader()
+
+    result = reader.read(
+        tmp_path,
+        (Path("../outside_secret.txt"),),
+    )
+
+    assert result.files == ()
+    assert len(result.failures) == 1
+    assert "escapes" in result.failures[0].reason.lower()
+
+
+def test_reader_rejects_absolute_paths(tmp_path: Path) -> None:
+    outside_file = tmp_path.parent / "outside.txt"
+    outside_file.write_text("secret", encoding="utf-8")
+
+    reader = FileContentReader()
+
+    result = reader.read(
+        tmp_path,
+        (outside_file.resolve(),),
+    )
+
+    assert result.files == ()
+    assert len(result.failures) == 1
+    assert "absolute" in result.failures[0].reason.lower()
+
+
+def test_reader_rejects_symlink_outside_repository(
+    tmp_path: Path,
+) -> None:
+    outside_file = tmp_path.parent / "outside.txt"
+    outside_file.write_text("secret data", encoding="utf-8")
+
+    symlink = tmp_path / "secret_link"
+
+    try:
+        symlink.symlink_to(outside_file)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not supported")
+
+    reader = FileContentReader()
+
+    result = reader.read(
+        tmp_path,
+        (Path("secret_link"),),
+    )
+
+    assert result.files == ()
+    assert len(result.failures) == 1
+    assert "escapes" in result.failures[0].reason.lower()
