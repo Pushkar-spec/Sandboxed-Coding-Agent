@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class SandboxConfig(BaseModel):
@@ -141,3 +141,107 @@ class TestSuiteReport(BaseModel):
     passed_tests: int = Field(ge=0)
     failed_tests: int = Field(ge=0)
     failures: tuple[TestFailure, ...] = ()
+
+
+class ExecutionStepType(StrEnum):
+    """Allowed operation types in an execution plan."""
+
+    INSPECT = "inspect"
+    GENERATE = "generate"
+    EXECUTE = "execute"
+    TEST = "test"
+
+
+class ExecutionStep(BaseModel):
+    """Represent one operation in an execution plan."""
+
+    step_id: str = Field(min_length=1, max_length=64)
+    step_type: ExecutionStepType
+    description: str = Field(min_length=1, max_length=1000)
+    target_files: tuple[str, ...] = Field(default=(), max_length=50)
+    depends_on: tuple[str, ...] = Field(default=(), max_length=20)
+
+    @field_validator("step_id", "description")
+    @classmethod
+    def validate_non_empty_strings(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Value cannot be empty")
+
+        return value
+
+    @field_validator("target_files", "depends_on")
+    @classmethod
+    def validate_string_tuples(
+        cls,
+        values: tuple[str, ...],
+    ) -> tuple[str, ...]:
+        normalized = tuple(value.strip() for value in values)
+
+        if any(not value for value in normalized):
+            raise ValueError("Values cannot contain empty strings")
+
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("Duplicate values are not allowed")
+
+        return normalized
+
+
+class ExecutionPlan(BaseModel):
+    """Structured execution plan proposed by the planning component."""
+
+    plan_summary: str = Field(min_length=1, max_length=500)
+    steps: tuple[ExecutionStep, ...] = Field(min_length=1, max_length=20)
+
+    @field_validator("plan_summary")
+    @classmethod
+    def validate_plan_summary(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Plan summary cannot be empty")
+
+        return value
+
+    @model_validator(mode="after")
+    def validate_dependencies(self) -> "ExecutionPlan":
+        step_ids = [step.step_id for step in self.steps]
+
+        if len(step_ids) != len(set(step_ids)):
+            raise ValueError("Execution step IDs must be unique")
+
+        step_id_set = set(step_ids)
+
+        dependency_graph = {step.step_id: set(step.depends_on) for step in self.steps}
+
+        for step in self.steps:
+            for dependency in step.depends_on:
+                if dependency not in step_id_set:
+                    raise ValueError(f"Unknown dependency '{dependency}' in step '{step.step_id}'")
+
+                if dependency == step.step_id:
+                    raise ValueError(f"Step '{step.step_id}' cannot depend on itself")
+
+        visited: set[str] = set()
+        visiting: set[str] = set()
+
+        def visit(step_id: str) -> None:
+            if step_id in visiting:
+                raise ValueError("Execution plan contains a dependency cycle")
+
+            if step_id in visited:
+                return
+
+            visiting.add(step_id)
+
+            for dependency in dependency_graph[step_id]:
+                visit(dependency)
+
+            visiting.remove(step_id)
+            visited.add(step_id)
+
+        for step_id in step_ids:
+            visit(step_id)
+
+        return self
