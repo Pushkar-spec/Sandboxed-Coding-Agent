@@ -45,6 +45,8 @@ select = ["E", "F", "I", "UP", "B", "SIM", "ANN"]  # Enables rules for common er
 [tool.mypy]
 strict = true  # Enables rigorous static type checking with mypy.
 files = ["src"]  # Tells mypy to check application code under src.
+mypy_path = "src"
+explicit_package_bases = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]  # Tells pytest where to discover tests.

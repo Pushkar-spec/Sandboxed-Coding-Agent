@@ -245,3 +245,10 @@ class ExecutionPlan(BaseModel):
             visit(step_id)
 
         return self
+
+
+class PlanningResult(BaseModel):
+    """Contains the validated plan and approved sandbox configuration."""
+
+    plan: ExecutionPlan
+    sandbox_config: SandboxConfig
