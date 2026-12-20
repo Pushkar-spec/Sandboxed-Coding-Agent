@@ -1,0 +1,172 @@
+
+import json
+from typing import Any
+
+from pydantic import ValidationError
+
+from codeagent.application.repository_discovery.models import (
+    RepositoryContext,
+)
+from codeagent.domain.model import (
+    ExecutionPlan,
+    Message,
+    TaskSpec,
+)
+from codeagent.domain.ports import LLM
+
+
+class ExecutionPlanningError(Exception):
+    """Raised when an execution plan cannot be generated or validated."""
+
+
+class ExecutionPlanner:
+    """Generate structured execution plans using an LLM."""
+
+    SYSTEM_PROMPT = """
+You are the execution planning component of a sandboxed coding agent.
+
+Your responsibility is to decide how the coding agent should approach
+the user's task using the supplied task requirements and repository context.
+
+Return ONLY a valid JSON object matching this structure:
+
+{
+    "plan_summary": "Short description of the proposed approach",
+    "steps": [
+        {
+            "step_id": "step_1",
+            "step_type": "inspect",
+            "description": "Inspect the authentication implementation",
+            "target_files": ["src/auth.py"],
+            "depends_on": []
+        }
+    ]
+}
+
+Allowed step types:
+- inspect: Understand existing code and repository structure.
+- generate: Generate or modify code.
+- execute: Execute generated code or an approved operation.
+- test: Run tests to verify functionality.
+
+Rules:
+- Generate between 1 and 20 steps.
+- Every step must have a unique step_id.
+- Every dependency must reference an existing step.
+- Do not create circular dependencies.
+- A step must not depend on itself.
+- Use dependencies to express execution order.
+- Only reference files present in the supplied repository context.
+- Do not invent file paths.
+- Do not include arbitrary shell commands.
+- Do not include CPU, memory, timeout or network settings.
+- Do not attempt to bypass sandbox restrictions.
+- Do not invent task requirements.
+- Do not include Markdown, code fences or explanations outside JSON.
+"""
+
+    MAX_FILE_CONTENT_CHARS = 12_000
+    MAX_TOTAL_CONTEXT_CHARS = 40_000
+
+    def __init__(self, llm: LLM) -> None:
+        self.llm = llm
+
+    def plan(
+        self,
+        task_spec: TaskSpec,
+        repository_context: RepositoryContext,
+    ) -> ExecutionPlan:
+        """Generate and validate an execution plan."""
+
+        payload = self._build_payload(task_spec, repository_context)
+
+        response = self.llm.complete(
+            system=self.SYSTEM_PROMPT,
+            messages=[
+                Message(
+                    role="user",
+                    content=json.dumps(payload, ensure_ascii=False),
+                )
+            ],
+        )
+
+        try:
+            plan_data = self._extract_json(response.text)
+            return ExecutionPlan.model_validate(plan_data)
+
+        except (json.JSONDecodeError, ValueError, ValidationError) as exc:
+            raise ExecutionPlanningError(
+                "The LLM returned an invalid execution plan."
+            ) from exc
+
+    def _build_payload(
+        self,
+        task_spec: TaskSpec,
+        repository_context: RepositoryContext,
+    ) -> dict[str, Any]:
+        """Build bounded planning context for the LLM."""
+
+        remaining_chars = self.MAX_TOTAL_CONTEXT_CHARS
+        file_contents: list[dict[str, str]] = []
+
+        for file in repository_context.file_contents:
+            if remaining_chars <= 0:
+                break
+
+            content = file.content[
+                : min(self.MAX_FILE_CONTENT_CHARS, remaining_chars)
+            ]
+
+            file_contents.append(
+                {
+                    "path": file.path.as_posix(),
+                    "content": content,
+                }
+            )
+
+            remaining_chars -= len(content)
+
+        return {
+            "task_spec": task_spec.model_dump(mode="json"),
+            "repository_context": {
+                "root": repository_context.root.as_posix(),
+                "task": repository_context.task,
+                "relevant_files": [
+                    path.as_posix()
+                    for path in repository_context.relevant_files
+                ],
+                "file_contents": file_contents,
+                "read_failures": [
+                    {
+                        "path": failure.path.as_posix(),
+                        "reason": failure.reason,
+                    }
+                    for failure in repository_context.read_failures
+                ],
+            },
+        }
+
+    @staticmethod
+    def _extract_json(response_text: str) -> dict[str, Any]:
+        """Extract a JSON object from the LLM response."""
+
+        text = response_text.strip()
+
+        if text.startswith("```"):
+            lines = text.splitlines()
+
+            if lines[-1].strip() == "```":
+                text = "\n".join(lines[1:-1]).strip()
+
+        start = text.find("{")
+
+        if start == -1:
+            raise ValueError("No JSON object found in the model response.")
+
+        decoder = json.JSONDecoder()
+        data, _ = decoder.raw_decode(text[start:])
+
+        if not isinstance(data, dict):
+            raise ValueError("Execution plan must be a JSON object.")
+
+        return data
