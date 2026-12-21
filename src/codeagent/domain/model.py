@@ -97,6 +97,18 @@ class RunStatus(StrEnum):
     FAILED = "failed"
 
 
+class RuntimeReport(BaseModel):
+    """Monitoring report for one sandbox execution."""
+
+    sandbox_result: SandboxResult
+
+    status: RunStatus
+
+    failure_kind: FailureKind | None = None
+
+    failure_message: str | None = None
+    
+
 class EvaluationReport(BaseModel):
     """Result of evaluating generated code against task requirements."""
 
