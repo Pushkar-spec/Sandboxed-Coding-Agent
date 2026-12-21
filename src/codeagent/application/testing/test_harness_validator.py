@@ -76,20 +76,17 @@ class TestHarnessValidator:
             if not isinstance(node, ast.Call):
                 continue
 
-            if isinstance(node.func, ast.Name):
-                if node.func.id in self.BLOCKED_CALLS:
-                    raise TestHarnessValidationError(f"Call to '{node.func.id}' is not allowed.")
+            if isinstance(node.func, ast.Name) and node.func.id in self.BLOCKED_CALLS:
+                raise TestHarnessValidationError(f"Call to '{node.func.id}' is not allowed.")
 
     def _validate_test_functions(self, tree: ast.AST) -> None:
         """Ensure at least one pytest test function exists."""
 
         for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef):
-                if node.name.startswith("test_"):
-                    return
+            if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                return
 
-            if isinstance(node, ast.AsyncFunctionDef):
-                if node.name.startswith("test_"):
-                    return
+            if isinstance(node, ast.AsyncFunctionDef) and node.name.startswith("test_"):
+                return
 
         raise TestHarnessValidationError("Test harness must contain at least one test function.")
