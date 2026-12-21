@@ -1,4 +1,3 @@
-
 from codeagent.domain.model import (
     FailureKind,
     RunStatus,
@@ -40,9 +39,7 @@ class RuntimeMonitor:
                 sandbox_result=result,
                 status=RunStatus.FAILED,
                 failure_kind=FailureKind.EXECUTION_ERROR,
-                failure_message=(
-                    f"Sandbox process exited with code {result.exit_code}."
-                ),
+                failure_message=(f"Sandbox process exited with code {result.exit_code}."),
             )
 
         return RuntimeReport(

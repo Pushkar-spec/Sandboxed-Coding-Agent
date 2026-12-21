@@ -107,7 +107,36 @@ class RuntimeReport(BaseModel):
     failure_kind: FailureKind | None = None
 
     failure_message: str | None = None
-    
+
+
+class ExecutionStepStatus(StrEnum):
+    """Lifecycle status of an individual execution step."""
+
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    BLOCKED = "blocked"
+
+
+class ExecutionStepResult(BaseModel):
+    """Outcome of one execution-plan step."""
+
+    step_id: str = Field(min_length=1, max_length=64)
+    status: ExecutionStepStatus = ExecutionStepStatus.PENDING
+    output: str | None = None
+    error_message: str | None = None
+    runtime_report: RuntimeReport | None = None
+
+
+class ExecutionReport(BaseModel):
+    """Overall outcome of executing one execution plan."""
+
+    plan_summary: str = Field(min_length=1, max_length=500)
+    status: RunStatus
+    step_results: tuple[ExecutionStepResult, ...] = ()
+    error_message: str | None = None
+
 
 class EvaluationReport(BaseModel):
     """Result of evaluating generated code against task requirements."""

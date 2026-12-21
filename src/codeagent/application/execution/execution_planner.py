@@ -1,4 +1,3 @@
-
 import json
 from typing import Any
 
@@ -95,9 +94,7 @@ Rules:
             return ExecutionPlan.model_validate(plan_data)
 
         except (json.JSONDecodeError, ValueError, ValidationError) as exc:
-            raise ExecutionPlanningError(
-                "The LLM returned an invalid execution plan."
-            ) from exc
+            raise ExecutionPlanningError("The LLM returned an invalid execution plan.") from exc
 
     def _build_payload(
         self,
@@ -113,9 +110,7 @@ Rules:
             if remaining_chars <= 0:
                 break
 
-            content = file.content[
-                : min(self.MAX_FILE_CONTENT_CHARS, remaining_chars)
-            ]
+            content = file.content[: min(self.MAX_FILE_CONTENT_CHARS, remaining_chars)]
 
             file_contents.append(
                 {
@@ -131,10 +126,7 @@ Rules:
             "repository_context": {
                 "root": repository_context.root.as_posix(),
                 "task": repository_context.task,
-                "relevant_files": [
-                    path.as_posix()
-                    for path in repository_context.relevant_files
-                ],
+                "relevant_files": [path.as_posix() for path in repository_context.relevant_files],
                 "file_contents": file_contents,
                 "read_failures": [
                     {

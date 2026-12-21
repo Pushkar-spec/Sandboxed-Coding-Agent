@@ -1,4 +1,3 @@
-
 from codeagent.domain.model import SandboxConfig
 
 
@@ -41,8 +40,6 @@ class ResourcePolicy:
             )
 
         if config.network_enabled and not self.allow_network:
-            raise ResourcePolicyError(
-                "Network access is not permitted by the resource policy."
-            )
+            raise ResourcePolicyError("Network access is not permitted by the resource policy.")
 
         return config

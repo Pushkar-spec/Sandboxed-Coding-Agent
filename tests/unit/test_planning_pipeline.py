@@ -1,4 +1,3 @@
-
 from pathlib import Path
 from unittest.mock import Mock, create_autospec
 
@@ -72,9 +71,13 @@ def valid_plan() -> ExecutionPlan:
         ),
     )
 
+
 @pytest.fixture
 def planner_mock(valid_plan: ExecutionPlan) -> Mock:
-    planner = create_autospec(ExecutionPlanner,instance=True,)
+    planner = create_autospec(
+        ExecutionPlanner,
+        instance=True,
+    )
     planner.plan.return_value = valid_plan
     return planner  # type: ignore[no-any-return]
 

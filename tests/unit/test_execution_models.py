@@ -4,9 +4,13 @@ from pydantic import ValidationError
 from codeagent.domain.model import (
     AttemptRecord,
     EvaluationReport,
+    ExecutionReport,
+    ExecutionStepResult,
+    ExecutionStepStatus,
     FailureKind,
     RunResult,
     RunStatus,
+    RuntimeReport,
     SandboxResult,
     TaskSpec,
 )
@@ -84,3 +88,98 @@ def test_run_result_stores_attempt_history() -> None:
     assert result.attempts[0].failure_kind == FailureKind.EXECUTION_ERROR
     assert result.attempts[1].evaluation is not None
     assert result.attempts[1].evaluation.passed is True
+
+
+def test_execution_step_result_defaults_to_pending() -> None:
+    result = ExecutionStepResult(step_id="S1")
+
+    assert result.status == ExecutionStepStatus.PENDING
+    assert result.output is None
+    assert result.runtime_report is None
+
+
+def test_execution_step_result_success() -> None:
+    result = ExecutionStepResult(
+        step_id="S1",
+        status=ExecutionStepStatus.SUCCEEDED,
+        output="Repository inspected successfully.",
+    )
+
+    assert result.status == ExecutionStepStatus.SUCCEEDED
+    assert result.output is not None
+
+
+def test_execution_step_result_failure() -> None:
+    result = ExecutionStepResult(
+        step_id="S2",
+        status=ExecutionStepStatus.FAILED,
+        error_message="Code generation failed.",
+    )
+
+    assert result.status == ExecutionStepStatus.FAILED
+    assert result.error_message == "Code generation failed."
+
+
+def test_execution_step_result_with_runtime_report() -> None:
+    runtime_report = RuntimeReport(
+        sandbox_result=SandboxResult(
+            exit_code=1,
+            stderr="Execution failed",
+        ),
+        status=RunStatus.FAILED,
+        failure_kind=FailureKind.EXECUTION_ERROR,
+    )
+
+    result = ExecutionStepResult(
+        step_id="S3",
+        status=ExecutionStepStatus.FAILED,
+        runtime_report=runtime_report,
+    )
+
+    assert result.runtime_report == runtime_report
+
+
+def test_execution_report_success() -> None:
+    report = ExecutionReport(
+        plan_summary="Implement and test login API",
+        status=RunStatus.SUCCEEDED,
+        step_results=(
+            ExecutionStepResult(
+                step_id="S1",
+                status=ExecutionStepStatus.SUCCEEDED,
+            ),
+            ExecutionStepResult(
+                step_id="S2",
+                status=ExecutionStepStatus.SUCCEEDED,
+            ),
+        ),
+    )
+
+    assert report.status == RunStatus.SUCCEEDED
+    assert len(report.step_results) == 2
+
+
+def test_execution_report_failure_with_blocked_step() -> None:
+    report = ExecutionReport(
+        plan_summary="Implement and test login API",
+        status=RunStatus.FAILED,
+        step_results=(
+            ExecutionStepResult(
+                step_id="S1",
+                status=ExecutionStepStatus.SUCCEEDED,
+            ),
+            ExecutionStepResult(
+                step_id="S2",
+                status=ExecutionStepStatus.FAILED,
+                error_message="Execution timed out.",
+            ),
+            ExecutionStepResult(
+                step_id="S3",
+                status=ExecutionStepStatus.BLOCKED,
+                error_message="Dependency S2 failed.",
+            ),
+        ),
+    )
+
+    assert report.status == RunStatus.FAILED
+    assert report.step_results[2].status == ExecutionStepStatus.BLOCKED

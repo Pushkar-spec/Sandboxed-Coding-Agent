@@ -175,9 +175,7 @@ def test_plan_sends_task_and_repository_context_to_llm() -> None:
     _, messages = fake_llm.calls[0]
     payload = json.loads(messages[0].content)
 
-    assert payload["task_spec"]["task"] == (
-        "Add a login endpoint using JWT authentication"
-    )
+    assert payload["task_spec"]["task"] == ("Add a login endpoint using JWT authentication")
 
     assert payload["repository_context"]["root"] == "project"
 
@@ -185,10 +183,7 @@ def test_plan_sends_task_and_repository_context_to_llm() -> None:
 
     file_contents = payload["repository_context"]["file_contents"]
 
-    assert any(
-        file["path"] == "src/app.py"
-        for file in file_contents
-    )
+    assert any(file["path"] == "src/app.py" for file in file_contents)
 
 
 def test_plan_respects_file_content_size_limit() -> None:

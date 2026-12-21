@@ -1,4 +1,3 @@
-
 import pytest
 
 from codeagent.application.execution.resource_policy import (
