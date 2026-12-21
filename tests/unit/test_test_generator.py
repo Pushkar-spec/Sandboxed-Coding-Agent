@@ -1,4 +1,3 @@
-
 import pytest
 
 from codeagent.application.testing.test_generator import (
@@ -133,11 +132,7 @@ def test_reject_empty_solution_before_calling_llm(
 def test_prompt_contains_task_and_solution(
     task_spec: TaskSpec,
 ) -> None:
-    llm = FakeLLM(
-        responses=[
-            "def test_add():\n    assert True"
-        ]
-    )
+    llm = FakeLLM(responses=["def test_add():\n    assert True"])
     generator = TestGenerator(llm=llm)
 
     solution = "def add(a, b): return a + b"

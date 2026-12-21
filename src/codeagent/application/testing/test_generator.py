@@ -1,4 +1,3 @@
-
 import re
 
 from codeagent.domain.model import Message, TaskSpec
@@ -56,16 +55,12 @@ Rules:
         )
 
         if not isinstance(response.text, str):
-            raise TestGenerationError(
-            "The LLM returned a non-text response."
-        )
+            raise TestGenerationError("The LLM returned a non-text response.")
 
         try:
             test_harness = self._extract_code(response.text)
         except ValueError as exc:
-            raise TestGenerationError(
-                "The LLM returned an invalid test harness."
-            ) from exc
+            raise TestGenerationError("The LLM returned an invalid test harness.") from exc
 
         if not test_harness.strip():
             raise TestGenerationError("The LLM returned an empty test harness.")
