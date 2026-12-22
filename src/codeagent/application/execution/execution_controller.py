@@ -72,9 +72,10 @@ class ExecutionController:
         """Execute a validated plan and return a structured report."""
         raise NotImplementedError
 
-    def _generate_solution(self,
-    task_spec: TaskSpec, 
-    repository_context:RepositoryContext,
+    def _generate_solution(
+        self,
+        task_spec: TaskSpec,
+        repository_context: RepositoryContext,
     ) -> str:
         """Generate solution code for the given task."""
 
@@ -138,7 +139,7 @@ class ExecutionController:
 
         if step.step_type == ExecutionStepType.GENERATE:
             state.solution_code = self._generate_solution(
-                task_spec=task_spec, repository_context=repository_context
+                task_spec=task_spec, repository_context=state.repository_context
             )
 
             return ExecutionStepResult(
@@ -147,8 +148,6 @@ class ExecutionController:
                 output="Solution code generated successfully.",
             )
 
-        raise NotImplementedError(f"Step type {step.step_type} is not implemented yet.")
-
         if step.step_type == ExecutionStepType.EXECUTE:
             if state.solution_code is None:
                 raise ValueError("Cannot execute because solution code has not been generated.")
@@ -156,7 +155,7 @@ class ExecutionController:
             runtime_report = self._execute_solution(
                 solution_code=state.solution_code,
                 planning_result=planning_result,
-                repository_context=repository_context,
+                repository_context=state.repository_context,
             )
 
             state.runtime_report = runtime_report
@@ -176,6 +175,12 @@ class ExecutionController:
         if step.step_type == ExecutionStepType.TEST:
             if state.solution_code is None:
                 raise ValueError("Cannot run tests because solution code has not been generated.")
+
+            if state.runtime_report is None:
+                raise ValueError("Cannot run tests because execution has not completed.")
+
+            if state.runtime_report.status != RunStatus.SUCCEEDED:
+                raise ValueError("Cannot run tests because solution execution failed.")
 
             test_report = self._execute_tests(
                 task_spec=task_spec,
@@ -205,7 +210,7 @@ class ExecutionController:
         if step.step_type == ExecutionStepType.INSPECT:
             state.repository_context = self._inspect_repository(
                 step=step,
-                repository_context=repository_context,
+                repository_context=state.repository_context,
             )
 
             return ExecutionStepResult(
@@ -216,6 +221,8 @@ class ExecutionController:
                     f"{len(state.repository_context.file_contents)} Files available in context. "
                 ),
             )
+
+        raise NotImplementedError(f"Step type {step.step_type} is not implemented yet.")
 
     def _inspect_repository(
         self,
