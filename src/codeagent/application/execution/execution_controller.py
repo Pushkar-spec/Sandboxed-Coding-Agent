@@ -33,8 +33,7 @@ from codeagent.evaluation.test_report_parser import TestReportParser
 
 @dataclass
 class _ExecutionState:
-    """Hold intermediate results during one execution."""
-
+    repository_context: RepositoryContext
     solution_code: str | None = None
     runtime_report: RuntimeReport | None = None
     test_report: TestSuiteReport | None = None
@@ -73,13 +72,13 @@ class ExecutionController:
         """Execute a validated plan and return a structured report."""
         raise NotImplementedError
 
-    def _generate_solution(
-        self,
-        task_spec: TaskSpec,
+    def _generate_solution(self,
+    task_spec: TaskSpec, 
+    repository_context:RepositoryContext,
     ) -> str:
         """Generate solution code for the given task."""
 
-        return self.code_generator.generate(task_spec)
+        return self.code_generator.generate(task_spec, repository_context)
 
     def _execute_solution(
         self,
@@ -138,7 +137,9 @@ class ExecutionController:
         """Execute an individual step from the execution plan."""
 
         if step.step_type == ExecutionStepType.GENERATE:
-            state.solution_code = self._generate_solution(task_spec)
+            state.solution_code = self._generate_solution(
+                task_spec=task_spec, repository_context=repository_context
+            )
 
             return ExecutionStepResult(
                 step_id=step.step_id,
@@ -202,7 +203,7 @@ class ExecutionController:
             )
 
         if step.step_type == ExecutionStepType.INSPECT:
-            updated_context = self._inspect_repository(
+            state.repository_context = self._inspect_repository(
                 step=step,
                 repository_context=repository_context,
             )
@@ -212,7 +213,7 @@ class ExecutionController:
                 status=ExecutionStepStatus.SUCCEEDED,
                 output=(
                     f"Repository Inspection completed. "
-                    f"{len(updated_context.file_contents)} File available in context. "
+                    f"{len(state.repository_context.file_contents)} Files available in context. "
                 ),
             )
 
