@@ -1,8 +1,15 @@
 from dataclasses import dataclass
+from pathlib import Path
 
 from codeagent.application.code_generator import CodeGenerator
 from codeagent.application.execution.runtime_monitor import RuntimeMonitor
+from codeagent.application.repository_discovery.content_reader import (
+    FileContentReader,
+)
 from codeagent.application.repository_discovery.models import RepositoryContext
+from codeagent.application.repository_discovery.sensitive_file_filter import (
+    SensitiveFileFilter,
+)
 from codeagent.application.testing.test_execution_pipeline import (
     TestExecutionPipeline,
 )
@@ -45,6 +52,8 @@ class ExecutionController:
         test_execution_pipeline: TestExecutionPipeline,
         test_report_parser: TestReportParser,
         evaluator: Evaluator,
+        content_reader: FileContentReader,
+        sensitive_file_filter: SensitiveFileFilter,
     ) -> None:
         self.code_generator = code_generator
         self.sandbox = sandbox
@@ -52,6 +61,8 @@ class ExecutionController:
         self.test_execution_pipeline = test_execution_pipeline
         self.test_report_parser = test_report_parser
         self.evaluator = evaluator
+        self.content_reader = content_reader
+        self.sensitive_file_filter = sensitive_file_filter
 
     def execute(
         self,
@@ -191,13 +202,50 @@ class ExecutionController:
             )
 
         if step.step_type == ExecutionStepType.INSPECT:
-            relevant_files = repository_context.relevant_files
+            updated_context = self._inspect_repository(
+                step=step,
+                repository_context=repository_context,
+            )
 
             return ExecutionStepResult(
                 step_id=step.step_id,
                 status=ExecutionStepStatus.SUCCEEDED,
                 output=(
-                    f"Repository context available. "
-                    f"{len(relevant_files)} relevant files discovered."
+                    f"Repository Inspection completed. "
+                    f"{len(updated_context.file_contents)} File available in context. "
                 ),
             )
+
+    def _inspect_repository(
+        self,
+        step: ExecutionStep,
+        repository_context: RepositoryContext,
+    ) -> RepositoryContext:
+        """Read requested repository files and update the context."""
+
+        safe_paths: list[Path] = []
+
+        for target in step.target_files:
+            relative_path = Path(target)
+
+            if self.sensitive_file_filter.is_sensitive(relative_path):
+                continue
+
+            safe_paths.append(relative_path)
+
+        read_result = self.content_reader.read(
+            root=repository_context.root,
+            paths=tuple(safe_paths),
+        )
+
+        existing_contents = {file.path: file for file in repository_context.file_contents}
+
+        for file in read_result.files:
+            existing_contents[file.path] = file
+
+        return repository_context.model_copy(
+            update={
+                "file_contents": tuple(existing_contents.values()),
+                "read_failures": (repository_context.read_failures + read_result.failures),
+            }
+        )
