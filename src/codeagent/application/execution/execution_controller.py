@@ -33,6 +33,8 @@ from codeagent.evaluation.test_report_parser import TestReportParser
 
 @dataclass
 class _ExecutionState:
+    """Maintain information throughout an execution."""
+
     repository_context: RepositoryContext
     solution_code: str | None = None
     runtime_report: RuntimeReport | None = None
@@ -70,16 +72,161 @@ class ExecutionController:
         repository_context: RepositoryContext,
     ) -> ExecutionReport:
         """Execute a validated plan and return a structured report."""
-        raise NotImplementedError
+
+        state = _ExecutionState(
+            repository_context=repository_context,
+        )
+
+        execution_plan = planning_result.plan
+
+        pending_steps = list(execution_plan.steps)
+
+        step_results: dict[str, ExecutionStepResult] = {}
+
+        # Process steps while unresolved steps remain.
+        while pending_steps:
+            progress_made = False
+
+            for step in pending_steps.copy():
+                # Retrieve the results of this step's dependencies.
+                dependency_results = [
+                    step_results.get(dependency) for dependency in step.depends_on
+                ]
+
+                # Check whether any dependency failed or was blocked.
+                failed_dependency = any(
+                    result is not None
+                    and result.status
+                    in (
+                        ExecutionStepStatus.FAILED,
+                        ExecutionStepStatus.BLOCKED,
+                    )
+                    for result in dependency_results
+                )
+
+                if failed_dependency:
+                    step_results[step.step_id] = ExecutionStepResult(
+                        step_id=step.step_id,
+                        status=ExecutionStepStatus.BLOCKED,
+                        error_message=("A required dependency failed or was blocked."),
+                    )
+
+                    pending_steps.remove(step)
+                    progress_made = True
+                    continue
+
+                # A step is ready only when all dependencies succeeded.
+                dependencies_succeeded = all(
+                    result is not None and result.status == ExecutionStepStatus.SUCCEEDED
+                    for result in dependency_results
+                )
+
+                if not dependencies_succeeded:
+                    continue
+
+                # Execute the individual step.
+                try:
+                    result = self._execute_step(
+                        step=step,
+                        task_spec=task_spec,
+                        planning_result=planning_result,
+                        repository_context=state.repository_context,
+                        state=state,
+                    )
+
+                except Exception as exc:
+                    result = ExecutionStepResult(
+                        step_id=step.step_id,
+                        status=ExecutionStepStatus.FAILED,
+                        error_message=f"Step execution failed: {exc}",
+                    )
+
+                step_results[step.step_id] = result
+
+                pending_steps.remove(step)
+                progress_made = True
+
+            # Handle steps that cannot make further progress.
+            if not progress_made:
+                for step in pending_steps:
+                    step_results[step.step_id] = ExecutionStepResult(
+                        step_id=step.step_id,
+                        status=ExecutionStepStatus.BLOCKED,
+                        error_message=(
+                            "Step could not execute because its dependencies were not resolved."
+                        ),
+                    )
+
+                pending_steps.clear()
+                break
+
+        # Evaluate the solution only after successful execution and testing.
+        evaluation_error: str | None = None
+
+        if (
+            state.runtime_report is not None
+            and state.runtime_report.status == RunStatus.SUCCEEDED
+            and state.test_report is not None
+            and state.test_report.passed
+        ):
+            try:
+                state.evaluation_report = self._evaluate_solution(
+                    task_spec=task_spec,
+                    runtime_report=state.runtime_report,
+                    test_report=state.test_report,
+                )
+
+            except Exception as exc:
+                evaluation_error = f"Solution evaluation failed: {exc}"
+
+        # Determine whether every planned step succeeded.
+        all_steps_succeeded = all(
+            result.status == ExecutionStepStatus.SUCCEEDED for result in step_results.values()
+        )
+
+        # Determine whether evaluation succeeded.
+        evaluation_passed = evaluation_error is None and (
+            state.evaluation_report is None or state.evaluation_report.passed
+        )
+
+        overall_status = (
+            RunStatus.SUCCEEDED if all_steps_succeeded and evaluation_passed else RunStatus.FAILED
+        )
+
+        # Preserve the original execution plan order in the report.
+        ordered_results = tuple(step_results[step.step_id] for step in execution_plan.steps)
+
+        # Collect errors from individual steps.
+        error_messages = [
+            result.error_message for result in ordered_results if result.error_message is not None
+        ]
+
+        # Include evaluation errors and failed criteria.
+        if evaluation_error is not None:
+            error_messages.append(evaluation_error)
+
+        if state.evaluation_report is not None:
+            error_messages.extend(state.evaluation_report.failed_criteria)
+
+        # Construct and return the final execution report.
+        return ExecutionReport(
+            plan_summary=execution_plan.plan_summary,
+            status=overall_status,
+            step_results=ordered_results,
+            error_message=("; ".join(error_messages) if error_messages else None),
+        )
 
     def _generate_solution(
         self,
         task_spec: TaskSpec,
         repository_context: RepositoryContext,
     ) -> str:
-        """Generate solution code for the given task."""
+        """Generate solution code using the task and repository context."""
 
-        return self.code_generator.generate(task_spec, repository_context)
+        return self.code_generator.generate(
+            task_spec,
+            repository_context,
+        )
 
     def _execute_solution(
         self,
@@ -139,7 +286,8 @@ class ExecutionController:
 
         if step.step_type == ExecutionStepType.GENERATE:
             state.solution_code = self._generate_solution(
-                task_spec=task_spec, repository_context=state.repository_context
+                task_spec=task_spec,
+                repository_context=state.repository_context,
             )
 
             return ExecutionStepResult(
@@ -217,8 +365,9 @@ class ExecutionController:
                 step_id=step.step_id,
                 status=ExecutionStepStatus.SUCCEEDED,
                 output=(
-                    f"Repository Inspection completed. "
-                    f"{len(state.repository_context.file_contents)} Files available in context. "
+                    "Repository inspection completed. "
+                    f"{len(state.repository_context.file_contents)} "
+                    "files available in context."
                 ),
             )
 
