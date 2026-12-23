@@ -14,6 +14,9 @@ class SandboxConfig(BaseModel):
     network_enabled: bool = False  # Whether network access is requested for this execution.
     # Additional packages requested for the execution environment.
     packages: list[str] = Field(default_factory=list)
+    max_output_chars: int = Field(default=100_000, gt=0)
+    max_artifact_count: int = Field(default=50, gt=0)
+    max_artifact_bytes: int = Field(default=5_000_000, gt=0)
 
 
 class SandboxResult(BaseModel):
@@ -182,6 +185,18 @@ class TestSuiteReport(BaseModel):
     passed_tests: int = Field(ge=0)
     failed_tests: int = Field(ge=0)
     failures: tuple[TestFailure, ...] = ()
+
+
+class TestExecutionResult(BaseModel):
+    """Outcome of running the trusted test runner inside the sandbox."""
+
+    __test__ = False
+    sandbox_result: SandboxResult
+    raw_report: str | None = None
+    expected_tests: tuple[str, ...] = ()
+    expected_token: str | None = None
+    duplicate_reports: bool = False
+    report_error: str | None = None
 
 
 class ExecutionStepType(StrEnum):

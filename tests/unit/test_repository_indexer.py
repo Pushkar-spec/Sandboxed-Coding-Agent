@@ -1,8 +1,11 @@
 from pathlib import Path
 
+import pytest
+
 from codeagent.application.repository_discovery.indexer import (
     RepositoryIndexBuilder,
 )
+from codeagent.application.repository_discovery.models import RepositoryLimitError
 
 
 def test_indexer_builds_metadata_for_files(tmp_path: Path) -> None:
@@ -62,3 +65,34 @@ def test_indexer_normalizes_file_extensions(tmp_path: Path) -> None:
     index = builder.build(tmp_path, [Path("main.PY")])
 
     assert index.files[0].extension == ".py"
+
+
+def test_indexer_enforces_individual_and_aggregate_size_limits(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("a" * 50, encoding="utf-8")
+    (tmp_path / "b.py").write_text("b" * 50, encoding="utf-8")
+    (tmp_path / "big.py").write_text("x" * 200, encoding="utf-8")
+
+    # Individual limit
+    strict_builder = RepositoryIndexBuilder(max_file_size_bytes=100, limit_policy="error")
+    with pytest.raises(RepositoryLimitError, match="maximum indexed file size"):
+        strict_builder.build(tmp_path, [Path("a.py"), Path("big.py")])
+
+    # Aggregate limit in error mode
+    agg_strict = RepositoryIndexBuilder(
+        max_file_size_bytes=100,
+        max_total_indexed_bytes=80,
+        limit_policy="error",
+    )
+    with pytest.raises(RepositoryLimitError, match="Aggregate indexed size"):
+        agg_strict.build(tmp_path, [Path("a.py"), Path("b.py")])
+
+    # Truncate mode reports warnings explicitly
+    trunc_builder = RepositoryIndexBuilder(
+        max_file_size_bytes=100,
+        max_total_indexed_bytes=80,
+        limit_policy="truncate",
+    )
+    index = trunc_builder.build(tmp_path, [Path("a.py"), Path("b.py"), Path("big.py")])
+    assert index.truncated is True
+    assert index.warnings
+    assert [f.path for f in index.files] == [Path("a.py")]

@@ -2,11 +2,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from codeagent.application.code_generator import CodeGenerator
+from codeagent.application.execution.resource_policy import ResourcePolicy
 from codeagent.application.execution.runtime_monitor import RuntimeMonitor
+from codeagent.application.execution.workspace_manager import ExecutionWorkspaceManager
+from codeagent.application.path_safety import normalize_safe_relative_path
 from codeagent.application.repository_discovery.content_reader import (
     FileContentReader,
 )
-from codeagent.application.repository_discovery.models import RepositoryContext
+from codeagent.application.repository_discovery.models import (
+    FileReadFailure,
+    RepositoryContext,
+)
 from codeagent.application.repository_discovery.sensitive_file_filter import (
     SensitiveFileFilter,
 )
@@ -23,6 +29,7 @@ from codeagent.domain.model import (
     PlanningResult,
     RunStatus,
     RuntimeReport,
+    SandboxResult,
     TaskSpec,
     TestSuiteReport,
 )
@@ -40,6 +47,7 @@ class _ExecutionState:
     runtime_report: RuntimeReport | None = None
     test_report: TestSuiteReport | None = None
     evaluation_report: EvaluationReport | None = None
+    cumulative_execution_s: float = 0.0
 
 
 class ExecutionController:
@@ -55,6 +63,8 @@ class ExecutionController:
         evaluator: Evaluator,
         content_reader: FileContentReader,
         sensitive_file_filter: SensitiveFileFilter,
+        resource_policy: ResourcePolicy | None = None,
+        workspace_manager: ExecutionWorkspaceManager | None = None,
     ) -> None:
         self.code_generator = code_generator
         self.sandbox = sandbox
@@ -64,6 +74,20 @@ class ExecutionController:
         self.evaluator = evaluator
         self.content_reader = content_reader
         self.sensitive_file_filter = sensitive_file_filter
+        self.resource_policy = resource_policy if resource_policy is not None else ResourcePolicy()
+        self.workspace_manager = (
+            workspace_manager
+            if workspace_manager is not None
+            else ExecutionWorkspaceManager(sensitive_file_filter=sensitive_file_filter)
+        )
+        self.resource_policy = (
+            resource_policy if resource_policy is not None else ResourcePolicy()
+        )
+        self.workspace_manager = (
+            workspace_manager
+            if workspace_manager is not None
+            else ExecutionWorkspaceManager(sensitive_file_filter=sensitive_file_filter)
+        )
 
     def execute(
         self,
@@ -228,19 +252,95 @@ class ExecutionController:
             repository_context,
         )
 
+    def _select_approved_workspace_files(
+        self,
+        repository_context: RepositoryContext,
+    ) -> tuple[Path, ...]:
+        """Select non-sensitive approved files to stage into the isolated workspace."""
+
+        has_explicit_permissions = bool(
+            repository_context.discovered_files
+            or repository_context.readable_files
+            or repository_context.modifiable_files
+            or repository_context.file_contents
+            or repository_context.read_failures
+        )
+
+        if has_explicit_permissions:
+            candidates = (
+                repository_context.modifiable_files
+                or repository_context.readable_files
+                or tuple(file.path for file in repository_context.file_contents)
+            )
+        else:
+            candidates = repository_context.relevant_files
+
+        approved: list[Path] = []
+        seen: set[str] = set()
+
+        for candidate in candidates:
+            try:
+                normalized = normalize_safe_relative_path(candidate)
+            except ValueError:
+                continue
+
+            rel_path = Path(normalized)
+            if self.sensitive_file_filter.is_sensitive(rel_path):
+                continue
+
+            if not (repository_context.root / rel_path).is_file():
+                continue
+
+            if normalized not in seen:
+                seen.add(normalized)
+                approved.append(rel_path)
+
+        return tuple(approved)
+
     def _execute_solution(
         self,
         solution_code: str,
         planning_result: PlanningResult,
         repository_context: RepositoryContext,
+        state: _ExecutionState,
     ) -> RuntimeReport:
-        """Execute generated solution code inside the sandbox."""
+        """Execute generated solution code inside an isolated sandbox workspace."""
 
-        sandbox_result = self.sandbox.run(
-            code=solution_code,
-            workdir=repository_context.root,
-            config=planning_result.sandbox_config,
+        validated_config = self.resource_policy.validate(planning_result.sandbox_config)
+        self.resource_policy.validate_cumulative_time(
+            state.cumulative_execution_s,
+            next_timeout_s=validated_config.timeout_s,
         )
+
+        approved_files = self._select_approved_workspace_files(repository_context)
+
+        with self.workspace_manager.isolated_workspace(
+            source_root=repository_context.root,
+            approved_files=approved_files,
+            sensitive_file_filter=self.sensitive_file_filter,
+        ) as workspace:
+            sandbox_result = self.sandbox.run(
+                code=solution_code,
+                workdir=workspace.path,
+                config=validated_config,
+            )
+            state.cumulative_execution_s += sandbox_result.duration_s
+
+            validated_artifacts = self.workspace_manager.validate_artifacts(
+                workspace=workspace,
+                sandbox_result=sandbox_result,
+                sensitive_file_filter=self.sensitive_file_filter,
+                exclude_paths=workspace.seeded_files,
+            )
+            sandbox_result = SandboxResult(
+                stdout=sandbox_result.stdout,
+                stderr=sandbox_result.stderr,
+                exit_code=sandbox_result.exit_code,
+                duration_s=sandbox_result.duration_s,
+                timed_out=sandbox_result.timed_out,
+                artifacts=validated_artifacts,
+                oom_killed=sandbox_result.oom_killed,
+            )
 
         return self.runtime_monitor.monitor(sandbox_result)
 
@@ -249,16 +349,29 @@ class ExecutionController:
         task_spec: TaskSpec,
         solution_code: str,
         planning_result: PlanningResult,
+        state: _ExecutionState,
     ) -> TestSuiteReport:
         """Generate, validate and execute tests for the solution."""
 
-        sandbox_result = self.test_execution_pipeline.run(
-            task_spec=task_spec,
-            solution_code=solution_code,
-            config=planning_result.sandbox_config,
+        validated_config = self.resource_policy.validate(planning_result.sandbox_config)
+        self.resource_policy.validate_cumulative_time(
+            state.cumulative_execution_s,
+            next_timeout_s=validated_config.timeout_s,
         )
 
-        return self.test_report_parser.parse(sandbox_result.stdout)
+        test_execution = self.test_execution_pipeline.run(
+            task_spec=task_spec,
+            solution_code=solution_code,
+            config=validated_config,
+        )
+        duration_s = getattr(
+            getattr(test_execution, "sandbox_result", test_execution),
+            "duration_s",
+            0.0,
+        )
+        state.cumulative_execution_s += duration_s
+
+        return self.test_report_parser.parse(test_execution)
 
     def _evaluate_solution(
         self,
@@ -304,6 +417,7 @@ class ExecutionController:
                 solution_code=state.solution_code,
                 planning_result=planning_result,
                 repository_context=state.repository_context,
+                state=state,
             )
 
             state.runtime_report = runtime_report
@@ -334,6 +448,7 @@ class ExecutionController:
                 task_spec=task_spec,
                 solution_code=state.solution_code,
                 planning_result=planning_result,
+                state=state,
             )
 
             state.test_report = test_report
@@ -381,11 +496,45 @@ class ExecutionController:
         """Read requested repository files and update the context."""
 
         safe_paths: list[Path] = []
+        extra_failures: list[FileReadFailure] = []
+
+        allowed_readable = {
+            normalize_safe_relative_path(path)
+            for path in (
+                repository_context.readable_files
+                or repository_context.modifiable_files
+                or repository_context.relevant_files
+            )
+            if not self.sensitive_file_filter.is_sensitive(path)
+        }
 
         for target in step.target_files:
-            relative_path = Path(target)
+            try:
+                normalized = normalize_safe_relative_path(target)
+            except ValueError as exc:
+                extra_failures.append(
+                    FileReadFailure(path=Path(target), reason=str(exc)),
+                )
+                continue
+
+            relative_path = Path(normalized)
 
             if self.sensitive_file_filter.is_sensitive(relative_path):
+                extra_failures.append(
+                    FileReadFailure(
+                        path=relative_path,
+                        reason="File excluded because it is sensitive",
+                    ),
+                )
+                continue
+
+            if allowed_readable and normalized not in allowed_readable:
+                extra_failures.append(
+                    FileReadFailure(
+                        path=relative_path,
+                        reason="File is not authorized for inspection",
+                    ),
+                )
                 continue
 
             safe_paths.append(relative_path)
@@ -403,6 +552,8 @@ class ExecutionController:
         return repository_context.model_copy(
             update={
                 "file_contents": tuple(existing_contents.values()),
-                "read_failures": (repository_context.read_failures + read_result.failures),
+                "read_failures": (
+                    repository_context.read_failures + tuple(extra_failures) + read_result.failures
+                ),
             }
         )

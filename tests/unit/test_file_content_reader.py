@@ -5,6 +5,7 @@ import pytest
 from codeagent.application.repository_discovery.content_reader import (
     FileContentReader,
 )
+from codeagent.application.repository_discovery.models import RepositoryLimitError
 
 
 def test_reader_reads_file_content(tmp_path: Path) -> None:
@@ -153,3 +154,31 @@ def test_reader_accepts_valid_text_file(tmp_path: Path) -> None:
 
     assert len(result.files) == 1
     assert result.files[0].content == "print('Hello World')"
+
+
+def test_reader_enforces_read_count_and_aggregate_content_limits(tmp_path: Path) -> None:
+    (tmp_path / "f1.py").write_text("a" * 60, encoding="utf-8")
+    (tmp_path / "f2.py").write_text("b" * 60, encoding="utf-8")
+    (tmp_path / "f3.py").write_text("c" * 60, encoding="utf-8")
+
+    # Read count limit in error mode
+    strict_count = FileContentReader(max_files_to_read=2, limit_policy="error")
+    with pytest.raises(RepositoryLimitError, match="maximum read limit"):
+        strict_count.read(tmp_path, (Path("f1.py"), Path("f2.py"), Path("f3.py")))
+
+    # Aggregate content limit in error mode
+    strict_bytes = FileContentReader(max_total_content_bytes=100, limit_policy="error")
+    with pytest.raises(RepositoryLimitError, match="Aggregate read content size"):
+        strict_bytes.read(tmp_path, (Path("f1.py"), Path("f2.py")))
+
+    # Truncate mode reports skipped files and warnings
+    trunc_reader = FileContentReader(
+        max_files_to_read=2,
+        max_total_content_bytes=100,
+        limit_policy="truncate",
+    )
+    result = trunc_reader.read(tmp_path, (Path("f1.py"), Path("f2.py"), Path("f3.py")))
+    assert result.truncated is True
+    assert result.warnings
+    assert [f.path for f in result.files] == [Path("f1.py")]
+    assert len(result.failures) == 2

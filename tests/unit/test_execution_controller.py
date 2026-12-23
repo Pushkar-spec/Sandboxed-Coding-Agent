@@ -5,7 +5,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from codeagent.application.execution.execution_controller import ExecutionController
-from codeagent.application.repository_discovery.models import RepositoryContext
+from codeagent.application.repository_discovery.models import (
+    FileContent,
+    RepositoryContext,
+)
+from codeagent.application.repository_discovery.sensitive_file_filter import (
+    SensitiveFileFilter,
+)
 from codeagent.domain.model import (
     EvaluationReport,
     ExecutionPlan,
@@ -315,3 +321,90 @@ def test_controller_evaluation_failure_returns_failed_report(
     assert report.status == RunStatus.FAILED
     assert report.error_message is not None
     assert "Evaluation service unavailable" in report.error_message
+
+
+def test_controller_mounts_isolated_workspace_instead_of_repo_root(
+    setup_controller: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    data = setup_controller
+
+    repo_root = tmp_path / "repo"
+    (repo_root / "src").mkdir(parents=True)
+    (repo_root / "src" / "app.py").write_text("print('approved')", encoding="utf-8")
+    (repo_root / ".env").write_text("SECRET=topsecret", encoding="utf-8")
+    (repo_root / "unapproved.py").write_text("print('unapproved')", encoding="utf-8")
+
+    data["repository_context"] = RepositoryContext(
+        root=repo_root,
+        task="Create a calculator",
+        discovered_files=(Path("src/app.py"), Path(".env"), Path("unapproved.py")),
+        relevant_files=(Path("src/app.py"),),
+        readable_files=(Path("src/app.py"),),
+        modifiable_files=(Path("src/app.py"),),
+        file_contents=(
+            FileContent(path=Path("src/app.py"), content="print('approved')", size_bytes=17),
+        ),
+    )
+
+    observed_workdir: Path | None = None
+    observed_files: list[str] = []
+
+    def fake_run(code: str, workdir: Path, config: SandboxConfig) -> SandboxResult:
+        nonlocal observed_workdir
+        observed_workdir = workdir
+        observed_files.extend(
+            p.relative_to(workdir).as_posix() for p in workdir.rglob("*") if p.is_file()
+        )
+        return SandboxResult(stdout="ok", exit_code=0, duration_s=0.5)
+
+    data["sandbox"].run.side_effect = fake_run
+
+    controller = ExecutionController(
+        code_generator=data["code_generator"],
+        sandbox=data["sandbox"],
+        runtime_monitor=data["runtime_monitor"],
+        test_execution_pipeline=data["test_execution_pipeline"],
+        test_report_parser=data["test_report_parser"],
+        evaluator=data["evaluator"],
+        content_reader=MagicMock(),
+        sensitive_file_filter=SensitiveFileFilter(),
+    )
+
+    report = controller.execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+
+    assert report.status == RunStatus.SUCCEEDED
+    assert observed_workdir is not None
+    assert observed_workdir != repo_root.resolve()
+    assert observed_files == ["src/app.py"]
+    assert not observed_workdir.exists()
+
+
+def test_controller_cleans_up_workspace_on_sandbox_exception(
+    setup_controller: dict[str, Any],
+    tmp_path: Path,
+) -> None:
+    data = setup_controller
+
+    observed_workdir: Path | None = None
+
+    def failing_run(code: str, workdir: Path, config: SandboxConfig) -> SandboxResult:
+        nonlocal observed_workdir
+        observed_workdir = workdir
+        raise RuntimeError("Docker timed out")
+
+    data["sandbox"].run.side_effect = failing_run
+
+    report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+
+    assert report.status == RunStatus.FAILED
+    assert observed_workdir is not None
+    assert not observed_workdir.exists()

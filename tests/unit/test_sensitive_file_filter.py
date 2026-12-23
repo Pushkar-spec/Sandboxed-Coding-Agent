@@ -18,9 +18,13 @@ def file_filter() -> SensitiveFileFilter:
         ".env",
         ".env.local",
         ".env.production",
+        ".env.staging",
+        "config/.env.dev",
         "id_rsa",
         "id_ed25519",
+        ".ssh/config",
         "credentials.json",
+        "secrets.json",
         ".npmrc",
         ".pypirc",
         "private.pem",
@@ -44,6 +48,7 @@ def test_filter_identifies_sensitive_files(
         "requirements.txt",
         "config.yaml",
         "app.ts",
+        ".env.example",
     ],
 )
 def test_filter_allows_normal_files(

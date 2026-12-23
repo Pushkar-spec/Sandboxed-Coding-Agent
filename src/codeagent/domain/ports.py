@@ -1,5 +1,6 @@
 # defines the interface that any sandbox implementation must follow.
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 
@@ -9,7 +10,14 @@ from codeagent.domain.model import LLMResponse, Message, SandboxConfig, SandboxR
 class Sandbox(Protocol):
     """Contract for executing code in an isolated environment."""
 
-    def run(self, code: str, workdir: Path, config: SandboxConfig) -> SandboxResult:
+    def run(
+        self,
+        code: str,
+        workdir: Path,
+        config: SandboxConfig,
+        *,
+        read_only_files: Mapping[str, str] | None = None,
+    ) -> SandboxResult:
         #  self refers to the object implementing the method.
 
         ...

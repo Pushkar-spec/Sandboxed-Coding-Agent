@@ -5,7 +5,12 @@ import pytest
 from codeagent.application.testing.test_execution_pipeline import (
     TestExecutionPipeline,
 )
-from codeagent.domain.model import SandboxConfig, SandboxResult, TaskSpec
+from codeagent.domain.model import (
+    SandboxConfig,
+    SandboxResult,
+    TaskSpec,
+    TestExecutionResult,
+)
 
 
 def test_pipeline_runs_components_in_correct_order() -> None:
@@ -20,7 +25,7 @@ def test_pipeline_runs_components_in_correct_order() -> None:
     validator.validate.side_effect = lambda harness: execution_order.append("validate")
 
     runner = MagicMock()
-    expected_result = SandboxResult(exit_code=0)
+    expected_result = TestExecutionResult(sandbox_result=SandboxResult(exit_code=0))
     runner.run.side_effect = lambda **kwargs: execution_order.append("execute") or expected_result
 
     pipeline = TestExecutionPipeline(

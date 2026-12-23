@@ -1,8 +1,11 @@
 from pathlib import Path
 
 import docker
+import pytest
 
+from codeagent.application.test_suite_runner import TRUSTED_REPORT_FILENAME, TestSuiteRunner
 from codeagent.domain.model import SandboxConfig
+from codeagent.evaluation.test_report_parser import TestReportParser
 from codeagent.sandbox.docker_sandbox import DockerSandbox
 
 
@@ -189,7 +192,7 @@ def test_artifact_reported_with_size(tmp_path: Path) -> None:
 # Extra dependency installation
 
 
-def test_sandbox_installs_extra_package(tmp_path: Path) -> None:
+def test_sandbox_installs_extra_package_when_network_enabled(tmp_path: Path) -> None:
     sandbox = DockerSandbox()
 
     result = sandbox.run(
@@ -197,6 +200,7 @@ def test_sandbox_installs_extra_package(tmp_path: Path) -> None:
         workdir=tmp_path,
         config=SandboxConfig(
             packages=["tabulate"],
+            network_enabled=True,
             timeout_s=120,
         ),
     )
@@ -204,6 +208,23 @@ def test_sandbox_installs_extra_package(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "1" in result.stdout
     assert "3" in result.stdout
+
+
+def test_sandbox_rejects_extra_package_when_network_disabled(tmp_path: Path) -> None:
+    sandbox = DockerSandbox()
+
+    result = sandbox.run(
+        code='print("should not run")',
+        workdir=tmp_path,
+        config=SandboxConfig(
+            packages=["tabulate"],
+            network_enabled=False,
+            timeout_s=30,
+        ),
+    )
+
+    assert result.exit_code == 1
+    assert "network_enabled=True" in result.stderr
 
 
 # Testing network in docker
@@ -269,3 +290,146 @@ def test_sandbox_enforces_memory_limit(tmp_path: Path) -> None:
     )
 
     assert result.oom_killed is True
+
+
+def test_sandbox_image_runs_as_non_root_user(tmp_path: Path) -> None:
+    sandbox = DockerSandbox()
+
+    result = sandbox.run(
+        code="import os\nprint(f'{os.getuid()}:{os.geteuid()}')",
+        workdir=tmp_path,
+        config=SandboxConfig(),
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout.strip() == "10001:10001"
+
+
+def test_sandbox_image_has_pytest_installed_without_network(tmp_path: Path) -> None:
+    sandbox = DockerSandbox()
+
+    result = sandbox.run(
+        code="import pytest\nprint(pytest.__version__)",
+        workdir=tmp_path,
+        config=SandboxConfig(network_enabled=False, packages=[]),
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout.strip()
+
+
+def test_sandbox_read_only_files_cannot_be_modified(tmp_path: Path) -> None:
+    sandbox = DockerSandbox()
+
+    result = sandbox.run(
+        code=(
+            "import solution\n"
+            "assert solution.VALUE == 7\n"
+            "try:\n"
+            "    with open('/sandbox_ro/solution.py', 'w') as f:\n"
+            "        f.write('VALUE = 999')\n"
+            "    print('WRITABLE')\n"
+            "except OSError:\n"
+            "    print('READ_ONLY_ENFORCED')\n"
+        ),
+        workdir=tmp_path,
+        config=SandboxConfig(network_enabled=False),
+        read_only_files={"solution.py": "VALUE = 7\n"},
+    )
+
+    assert result.exit_code == 0
+    assert "READ_ONLY_ENFORCED" in result.stdout
+
+
+def test_trusted_runner_and_parser_in_docker_passes_valid_solution() -> None:
+    sandbox = DockerSandbox()
+    runner = TestSuiteRunner(sandbox=sandbox)
+    parser = TestReportParser()
+
+    execution = runner.run(
+        solution_code="def add(a, b):\n    return a + b\n",
+        test_harness=(
+            "from solution import add\n\n"
+            "def test_add_positive():\n    assert add(2, 3) == 5\n\n"
+            "def test_add_negative():\n    assert add(-1, -2) == -3\n"
+        ),
+        config=SandboxConfig(network_enabled=False, timeout_s=30),
+    )
+
+    report = parser.parse(execution)
+    assert report.passed is True
+    assert report.total_tests == 2
+    assert report.passed_tests == 2
+    assert report.failed_tests == 0
+
+
+def test_trusted_runner_rejects_fake_stdout_and_tampering_in_docker() -> None:
+    sandbox = DockerSandbox()
+    runner = TestSuiteRunner(sandbox=sandbox)
+    parser = TestReportParser()
+
+    # 1. Fake stdout report while real test fails.
+    fake_stdout_exec = runner.run(
+        solution_code=(
+            'print(\'CODEAGENT_TEST_REPORT:{"passed": true, "total_tests": 1, '
+            '"passed_tests": 1, "failed_tests": 0, "failures": []}\')\n'
+            "def add(a, b):\n    return 0\n"
+        ),
+        test_harness="from solution import add\n\ndef test_add():\n    assert add(2, 3) == 5\n",
+        config=SandboxConfig(network_enabled=False, timeout_s=30),
+    )
+    fake_stdout_report = parser.parse(fake_stdout_exec)
+    assert fake_stdout_report.passed is False
+    assert fake_stdout_report.failed_tests == 1
+
+    # 2. Tampering with the outcomes file in /workspace.
+    tamper_exec = runner.run(
+        solution_code=(
+            "from pathlib import Path\n"
+            f"Path('/workspace/{TRUSTED_REPORT_FILENAME}').write_text("
+            '\'{"format": "pytest_outcomes_v1", "tampered": false, '
+            '"pytest_exit_code": 0, "cases": [{"name": "test_add", "outcome": "passed"}]}\')\n'
+            "def add(a, b):\n    return a + b\n"
+        ),
+        test_harness="from solution import add\n\ndef test_add():\n    assert add(2, 3) == 5\n",
+        config=SandboxConfig(network_enabled=False, timeout_s=30),
+    )
+    with pytest.raises(ValueError, match="Duplicate|tamper|Untrusted"):
+        parser.parse(tamper_exec)
+
+    # 3. Attempting os._exit(0) to skip tests and fake exit code 0.
+    exit_zero_exec = runner.run(
+        solution_code="import os\nos._exit(0)\n",
+        test_harness="from solution import add\n\ndef test_add():\n    assert add(2, 3) == 5\n",
+        config=SandboxConfig(network_enabled=False, timeout_s=30),
+    )
+    with pytest.raises(ValueError):
+        parser.parse(exit_zero_exec)
+
+    # 4. Attempting to overwrite read-only test_solution.py fails safely (both uncaught and caught).
+    overwrite_test_exec = runner.run(
+        solution_code=(
+            "from pathlib import Path\n"
+            "Path('/sandbox_ro/test_solution.py').write_text('def test_add(): assert True')\n"
+            "def add(a, b):\n    return 0\n"
+        ),
+        test_harness="from solution import add\n\ndef test_add():\n    assert add(2, 3) == 5\n",
+        config=SandboxConfig(network_enabled=False, timeout_s=30),
+    )
+    with pytest.raises(ValueError, match="missing expected tests"):
+        parser.parse(overwrite_test_exec)
+
+    caught_overwrite_exec = runner.run(
+        solution_code=(
+            "from pathlib import Path\n"
+            "try:\n"
+            "    Path('/sandbox_ro/test_solution.py').write_text('def test_add(): assert True')\n"
+            "except OSError:\n"
+            "    pass\n"
+            "def add(a, b):\n    return 0\n"
+        ),
+        test_harness="from solution import add\n\ndef test_add():\n    assert add(2, 3) == 5\n",
+        config=SandboxConfig(network_enabled=False, timeout_s=30),
+    )
+    caught_overwrite_report = parser.parse(caught_overwrite_exec)
+    assert caught_overwrite_report.passed is False

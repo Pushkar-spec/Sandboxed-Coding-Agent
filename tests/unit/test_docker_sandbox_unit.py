@@ -231,3 +231,177 @@ def test_sandbox_handles_docker_unavailable(
 
     with pytest.raises(docker.errors.DockerException):
         DockerSandbox()
+
+
+@patch("codeagent.sandbox.docker_sandbox.docker.from_env")
+def test_sandbox_rejects_packages_without_network_enabled(
+    mock_from_env: MagicMock,
+    tmp_path: Path,
+) -> None:
+    mock_client = mock_from_env.return_value
+    sandbox = DockerSandbox()
+
+    result = sandbox.run(
+        code='print("hello")',
+        workdir=tmp_path,
+        config=SandboxConfig(packages=["tabulate"], network_enabled=False),
+    )
+
+    assert result.exit_code == 1
+    assert "network_enabled=True" in result.stderr
+    mock_client.containers.run.assert_not_called()
+
+
+@patch("codeagent.sandbox.docker_sandbox.docker.from_env")
+def test_sandbox_rejects_unsafe_package_specifier(
+    mock_from_env: MagicMock,
+    tmp_path: Path,
+) -> None:
+    mock_client = mock_from_env.return_value
+    sandbox = DockerSandbox()
+
+    result = sandbox.run(
+        code='print("hello")',
+        workdir=tmp_path,
+        config=SandboxConfig(
+            packages=["--index-url=https://evil.example/simple"],
+            network_enabled=True,
+        ),
+    )
+
+    assert result.exit_code == 1
+    assert "Unsafe package specification" in result.stderr
+    mock_client.containers.run.assert_not_called()
+
+
+@patch("codeagent.sandbox.docker_sandbox.docker.from_env")
+def test_sandbox_uses_explicit_network_mode_with_packages(
+    mock_from_env: MagicMock,
+    tmp_path: Path,
+) -> None:
+    mock_client = mock_from_env.return_value
+    mock_container = MagicMock()
+    mock_client.containers.run.return_value = mock_container
+    mock_container.status = "exited"
+    mock_container.wait.return_value = {"StatusCode": 0}
+    mock_container.attrs = {"State": {"OOMKilled": False}}
+    mock_container.logs.return_value = b""
+
+    sandbox = DockerSandbox()
+
+    result = sandbox.run(
+        code='print("ok")',
+        workdir=tmp_path,
+        config=SandboxConfig(packages=["tabulate"], network_enabled=True),
+    )
+
+    assert result.exit_code == 0
+    docker_args = mock_client.containers.run.call_args.kwargs
+    assert docker_args["network_mode"] == "bridge"
+    assert "--" in docker_args["command"][2]
+
+
+@patch("codeagent.sandbox.docker_sandbox.docker.from_env")
+def test_sandbox_rejects_git_repo_root_workdir(
+    mock_from_env: MagicMock,
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".git").mkdir()
+    mock_client = mock_from_env.return_value
+    sandbox = DockerSandbox()
+
+    result = sandbox.run(
+        code='print("hello")',
+        workdir=tmp_path,
+        config=SandboxConfig(),
+    )
+
+    assert result.exit_code == 1
+    assert ".git" in result.stderr
+    mock_client.containers.run.assert_not_called()
+
+
+@patch("codeagent.sandbox.docker_sandbox.docker.from_env")
+def test_sandbox_enforces_artifact_limits(
+    mock_from_env: MagicMock,
+    tmp_path: Path,
+) -> None:
+    mock_client = mock_from_env.return_value
+    mock_container = MagicMock()
+    mock_client.containers.run.return_value = mock_container
+    mock_container.status = "exited"
+    mock_container.wait.return_value = {"StatusCode": 0}
+    mock_container.attrs = {"State": {"OOMKilled": False}}
+    mock_container.logs.return_value = b""
+
+    (tmp_path / "a.txt").write_text("1234", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("5678", encoding="utf-8")
+
+    sandbox = DockerSandbox()
+    result = sandbox.run(
+        code='print("ok")',
+        workdir=tmp_path,
+        config=SandboxConfig(max_artifact_count=1),
+    )
+
+    assert result.exit_code == 1
+    assert "artifact count" in result.stderr.lower()
+    assert result.artifacts == {}
+
+
+@patch("codeagent.sandbox.docker_sandbox.docker.from_env")
+def test_sandbox_applies_hardening_options_and_readonly_mount(
+    mock_from_env: MagicMock,
+    tmp_path: Path,
+) -> None:
+    mock_client = mock_from_env.return_value
+    mock_container = MagicMock()
+    mock_client.containers.run.return_value = mock_container
+    mock_container.status = "exited"
+    mock_container.wait.return_value = {"StatusCode": 0}
+    mock_container.attrs = {"State": {"OOMKilled": False}}
+    mock_container.logs.return_value = b""
+
+    sandbox = DockerSandbox()
+    result = sandbox.run(
+        code="import solution\nprint(solution.VAL)",
+        workdir=tmp_path,
+        config=SandboxConfig(),
+        read_only_files={"solution.py": "VAL = 42\n"},
+    )
+
+    assert result.exit_code == 0
+    docker_args = mock_client.containers.run.call_args.kwargs
+    assert docker_args["user"] == "10001:10001"
+    assert docker_args["ipc_mode"] == "none"
+    assert docker_args["init"] is True
+    assert docker_args["read_only"] is True
+    assert docker_args["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in docker_args["security_opt"]
+    assert docker_args["tmpfs"] == {"/tmp": "rw,noexec,nosuid,nodev,size=64m"}
+
+    ro_mounts = [
+        mount for mount in docker_args["volumes"].values() if mount["bind"] == "/sandbox_ro"
+    ]
+    assert len(ro_mounts) == 1
+    assert ro_mounts[0]["mode"] == "ro"
+    assert "/sandbox_ro/main.py" in docker_args["command"][2]
+
+
+@patch("codeagent.sandbox.docker_sandbox.docker.from_env")
+def test_sandbox_rejects_unsafe_readonly_file_paths(
+    mock_from_env: MagicMock,
+    tmp_path: Path,
+) -> None:
+    mock_client = mock_from_env.return_value
+    sandbox = DockerSandbox()
+
+    result = sandbox.run(
+        code="print('ok')",
+        workdir=tmp_path,
+        config=SandboxConfig(),
+        read_only_files={"../escape.py": "x = 1"},
+    )
+
+    assert result.exit_code == 1
+    mock_client.containers.run.assert_not_called()

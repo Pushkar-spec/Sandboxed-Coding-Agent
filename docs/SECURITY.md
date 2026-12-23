@@ -76,3 +76,41 @@ LangSmith or other hosted observability may transmit prompts, source code, gener
 
 Model provenance matters: record the model tag and digest when available, source, quantization, and runtime version. Treat downloaded model artifacts and their metadata as dependencies to review; local execution is not a substitute for dependency and sandbox security.
 
+## 7. Pre-integration hardening controls (implemented)
+
+The following controls are implemented in the pre-integration codebase and must remain aligned with actual behavior:
+
+### Repository permission separation
+`RepositoryContext` ([models.py](src/codeagent/application/repository_discovery/models.py)) separates:
+- `discovered_files`: all regular non-symlink files discovered during repository scanning and indexing (grants no read or write access).
+- `readable_files`: retrieved candidate paths that passed cross-platform path validation (`normalize_safe_relative_path`) and `SensitiveFileFilter` (`.env`, `.env.*` except templates, `.ssh`/`.gnupg`/`.aws`, keys/certificates). `relevant_files` populated by `RepositoryDiscovery.discover()` mirrors `readable_files` so sensitive files are excluded from LLM context.
+- `modifiable_files`: non-sensitive, safe files actually read successfully by `FileContentReader`.
+- New output files: permitted in `PlanValidator` ([plan_validator.py](src/codeagent/application/execution/plan_validator.py)) only when explicitly declared in `TaskSpec.expected_artifacts`, validated against the same path-safety and sensitive-file checks. Discovery or unsafe allowlist entries never grant modification rights, and `INSPECT` steps are restricted to `readable_files`.
+
+### Isolated execution workspaces
+`ExecutionWorkspaceManager` ([workspace_manager.py](src/codeagent/application/execution/workspace_manager.py)) provisions a per-execution temporary directory (`codeagent-workspace-*`), copies only explicitly approved non-sensitive files while rejecting symlinks and paths escaping `repository_context.root`, validates returned artifacts inside the workspace boundary, and cleans up the temporary workspace on success, failure, and exceptions. `ExecutionController` and `TestSuiteRunner` both use `ExecutionWorkspaceManager` rather than passing the repository root to `DockerSandbox`, and `DockerSandbox.run()` refuses symlinked workspaces or directories containing `.git`.
+
+### Network and package-installation policy
+`DockerSandbox.run()` ([docker_sandbox.py](src/codeagent/sandbox/docker_sandbox.py)) sets `network_mode` strictly from `config.network_enabled` (`"bridge"` if `True`, `"none"` by default). Requesting `config.packages` never enables networking; if `config.packages` is non-empty while `config.network_enabled` is `False`, both `ResourcePolicy` and `DockerSandbox` reject the configuration.
+`ResourcePolicy` ([resource_policy.py](src/codeagent/application/execution/resource_policy.py)) centrally enforces:
+- `allow_package_installation` (default `False`), `max_package_count`, `allowed_packages`, and `validate_package_spec()` (rejecting pip flags, URLs, and invalid package strings; `DockerSandbox` also separates package args with `--`).
+- `max_output_chars`, `max_artifact_count`, `max_artifact_bytes` (enforced in `DockerSandbox`).
+- `max_attempts` and `max_cumulative_execution_s` (enforced across execution/test steps in `ExecutionController`).
+
+### Role and limitations of AST validation
+`TestHarnessValidator` ([test_harness_validator.py](src/codeagent/application/testing/test_harness_validator.py)) performs early static AST filtering on generated pytest harnesses (rejecting syntax errors, blocked modules, all relative imports, blocked built-in calls, and dangerous reflective attributes such as `__globals__` and `__subclasses__`). **AST validation is only an additional pre-execution filter and is not a Python sandbox or security boundary.** Actual execution isolation relies on Docker container boundaries and application-level permissions.
+
+### Trusted test report generation
+`TestSuiteRunner` ([test_suite_runner.py](src/codeagent/application/test_suite_runner.py)) stages `main.py` (the host-built runner), `solution.py`, and `test_solution.py` into a separate read-only mount (`/sandbox_ro:ro`) via `DockerSandbox.run(..., read_only_files=...)`, leaving `/workspace` writable only for runtime scratch/artifacts. The runner executes `pytest` (pre-installed in `sandbox-image/Dockerfile` so no runtime network access is needed) in a child subprocess with `close_fds=True`, writes JUnit XML to `/tmp`, checks whether untrusted code touched `/workspace/.codeagent_test_outcomes.json`, and emits raw per-test outcomes without an authoritative verdict. On the host, `TestReportParser` ([test_report_parser.py](src/codeagent/evaluation/test_report_parser.py)) rejects stdout `CODEAGENT_TEST_REPORT:` strings, verifies every expected `test_*` function extracted statically from `test_harness` AST actually executed, rejects skipped/tampered/duplicate/incomplete results, and computes `TestSuiteReport` authoritatively outside the container.
+- **Limitation:** Because `test_solution.py` imports `solution.py` inside the child `pytest` subprocess, adversarial `solution.py` code still executes inside that `pytest` process and could theoretically manipulate `pytest` internals or child `/tmp` JUnit output before the child exits. Read-only mounting prevents modifying `main.py`, `solution.py`, or `test_solution.py` on disk, and host-side AST completeness + outcome synthesis prevents `os._exit(0)`, test dropping, and stdout spoofing, but full in-process isolation of imported solution code would require an out-of-process RPC boundary.
+
+### Repository discovery resource limits
+`DiscoveryLimits` ([models.py](src/codeagent/application/repository_discovery/models.py)) and `Settings.discovery_limits()` ([config.py](src/codeagent/config.py)) bound `max_scanned_files` (5,000), `max_file_size_bytes` (1,000,000), `max_total_indexed_bytes` (50,000,000), `max_selected_files` (25), `max_total_content_bytes` (500,000), and `max_discovery_time_s` (10.0s), with explicit `limit_policy` (`"error"` raising `RepositoryLimitError`, or `"truncate"` recording explicit `warnings` and `truncated=True`). `RepositoryScanner` deterministically skips generated/cache directories (`.git`, `.venv`, `node_modules`, `dist`, `build`, caches) and symlinks.
+
+### Container runtime hardening and platform-dependent limitations
+- `sandbox-image/Dockerfile` creates and defaults to dedicated non-root user `sandbox` (`10001:10001`) and pre-installs `pytest` alongside runtime libraries.
+- `DockerSandbox.run()` enforces `user="10001:10001"` (configurable), `read_only=True`, `cap_drop=["ALL"]`, `security_opt=["no-new-privileges:true"]`, `ipc_mode="none"`, `init=True`, `pids_limit=64`, `mem_limit`, `nano_cpus`, and `tmpfs={"/tmp": "rw,noexec,nosuid,nodev,size=64m"}`.
+- **Platform-dependent security options:** Docker's built-in default `seccomp` profile is active when supported by the daemon (verified `name=seccomp,profile=builtin` on Docker Desktop WSL2). Optional `seccomp_profile` and `apparmor_profile` parameters are supported on `DockerSandbox`, but AppArmor and SELinux are **not** active on Windows/WSL2 Docker Desktop and are not hardcoded so container startup remains portable.
+- **Remaining limitations:** Package installation (when explicitly allowed via `ResourcePolicy` and `network_enabled=True`) still runs `pip install` inside the execution container rather than an isolated build stage (ADR 0003); `/workspace` does not enforce a dedicated filesystem disk/inode quota beyond tmpfs and artifact limits; and standard Docker containers are not equivalent to VM/microVM isolation (e.g., gVisor/Firecracker) for hostile multi-tenant workloads.
+
+

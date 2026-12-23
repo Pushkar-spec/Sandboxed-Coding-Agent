@@ -3,7 +3,7 @@ from codeagent.application.testing.test_generator import TestGenerator
 from codeagent.application.testing.test_harness_validator import (
     TestHarnessValidator,
 )
-from codeagent.domain.model import SandboxConfig, SandboxResult, TaskSpec
+from codeagent.domain.model import SandboxConfig, TaskSpec, TestExecutionResult
 
 
 class TestExecutionPipeline:
@@ -26,7 +26,7 @@ class TestExecutionPipeline:
         task_spec: TaskSpec,
         solution_code: str,
         config: SandboxConfig,
-    ) -> SandboxResult:
+    ) -> TestExecutionResult:
         """Generate, validate and execute tests for a solution."""
 
         test_harness = self.test_generator.generate(

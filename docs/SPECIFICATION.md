@@ -4,12 +4,12 @@
 
 The current source defines the following Pydantic models in `src/codeagent/domain/model.py`:
 
-- `SandboxConfig`: timeout, memory, CPU, network flag, extra package list.
+- `SandboxConfig`: timeout, memory, CPU, network flag, extra package list, output/artifact limits (`max_output_chars`, `max_artifact_count`, `max_artifact_bytes`).
 - `SandboxResult`: stdout, stderr, exit code, duration, timeout flag, artifact path-to-size mapping, OOM flag.
 - `Complexity`: simple, standard, complex.
 - `Message`: role and content.
 - `LLMResponse`: text and input/output token counts.
-- `TaskSpec`: task, complexity, acceptance criteria, assumptions, expected artifacts, max attempts, sandbox config.
+- `TaskSpec`: task, complexity, acceptance criteria, assumptions, expected artifacts, unresolved ambiguities.
 
 These are the actual current contracts in the snapshot. Their validation and semantics should be reviewed before the agent loop depends on them.
 
@@ -96,7 +96,7 @@ Target precedence:
 3. analyzer recommendations;
 4. complexity profile defaults.
 
-The analyzer must never grant privileges beyond platform ceilings. In particular, network, packages, CPU, memory, timeout, attempts, and concurrency require hard limits. The current `default_spec()` enables network access; revisit this before production use.
+The analyzer must never grant privileges beyond platform ceilings. In particular, network, packages, CPU, memory, timeout, attempts, and concurrency require hard limits. `SandboxConfig.network_enabled` defaults to `False` and `ResourcePolicy` enforces least-privilege defaults unless explicitly overridden.
 
 ## 6. Compatibility
 
