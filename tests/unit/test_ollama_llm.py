@@ -1,8 +1,16 @@
-
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
+
+import httpx
+import pytest
+from ollama import RequestError, ResponseError
 
 from codeagent.domain.model import LLMResponse, Message
+from codeagent.llm.errors import (
+    LLMConfigurationError,
+    LLMRequestError,
+    LLMTransientError,
+)
 from codeagent.llm.ollama_llm import OllamaLLM
 
 
@@ -80,3 +88,75 @@ def test_ollama_llm_handles_empty_response() -> None:
     assert response.text == ""
     assert response.input_tokens == 0
     assert response.output_tokens == 0
+
+
+def test_connection_error_becomes_transient_error() -> None:
+    client = Mock()
+    client.chat.side_effect = httpx.ConnectError("Connection refused")
+
+    llm = OllamaLLM(client=client)
+
+    with pytest.raises(LLMTransientError):
+        llm.complete("System", [Message(role="user", content="Hello")])
+
+    
+def test_timeout_becomes_transient_error() -> None:
+    client = Mock()
+    client.chat.side_effect = httpx.TimeoutException("Request timed out")
+
+    llm = OllamaLLM(client=client)
+
+    with pytest.raises(LLMTransientError):
+        llm.complete("System", [Message(role="user", content="Hello")])
+
+
+@pytest.mark.parametrize("status_code", [429, 500, 502, 503])
+def test_temporary_server_errors_become_transient_errors(
+    status_code: int,
+) -> None:
+    client = Mock()
+    client.chat.side_effect = ResponseError(
+        "Temporary server failure",
+        status_code=status_code,
+    )
+
+    llm = OllamaLLM(client=client)
+
+    with pytest.raises(LLMTransientError):
+        llm.complete("System", [Message(role="user", content="Hello")])
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_authentication_errors_do_not_trigger_fallback(
+    status_code: int,
+) -> None:
+    client = Mock()
+    client.chat.side_effect = ResponseError(
+        "Authentication failed",
+        status_code=status_code,
+    )
+
+    llm = OllamaLLM(client=client)
+
+    with pytest.raises(LLMConfigurationError):
+        llm.complete("System", [Message(role="user", content="Hello")])
+
+
+def test_invalid_request_becomes_request_error() -> None:
+    client = Mock()
+    client.chat.side_effect = RequestError("Invalid request")
+
+    llm = OllamaLLM(client=client)
+
+    with pytest.raises(LLMRequestError):
+        llm.complete("System", [Message(role="user", content="Hello")])
+
+
+def test_unexpected_programming_error_is_not_translated() -> None:
+    client = Mock()
+    client.chat.side_effect = AttributeError("Unexpected bug")
+
+    llm = OllamaLLM(client=client)
+
+    with pytest.raises(AttributeError):
+        llm.complete("System", [Message(role="user", content="Hello")])

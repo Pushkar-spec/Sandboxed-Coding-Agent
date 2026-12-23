@@ -1,6 +1,15 @@
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
+
+import httpx
+import pytest
+from google.genai import errors
 
 from codeagent.domain.model import Message
+from codeagent.llm.errors import (
+    LLMConfigurationError,
+    LLMRequestError,
+    LLMTransientError,
+)
 from codeagent.llm.gemini_llm import GeminiLLM
 
 
@@ -102,3 +111,88 @@ def test_gemini_llm_handles_missing_usage_metadata() -> None:
     assert response.input_tokens == 0
 
     assert response.output_tokens == 0
+
+def create_llm(client: Mock) -> GeminiLLM:
+    return GeminiLLM(client=client)
+
+
+def test_connection_error_becomes_transient_error() -> None:
+    client = Mock()
+    client.models.generate_content.side_effect = httpx.ConnectError(
+        "Connection refused"
+    )
+
+    llm = create_llm(client)
+
+    with pytest.raises(LLMTransientError):
+        llm.complete("System", [Message(role="user", content="Hello")])
+
+
+def test_timeout_becomes_transient_error() -> None:
+    client = Mock()
+    client.models.generate_content.side_effect = httpx.TimeoutException(
+        "Request timed out"
+    )
+
+    llm = create_llm(client)
+
+    with pytest.raises(LLMTransientError):
+        llm.complete("System", [Message(role="user", content="Hello")])
+
+
+@pytest.mark.parametrize("status_code", [429, 500, 502, 503])
+def test_temporary_api_errors_become_transient_errors(
+    status_code: int,
+) -> None:
+    client = Mock()
+    client.models.generate_content.side_effect = errors.APIError(
+        code=status_code,
+        response_json={"error": "Temporary API failure"},
+    )
+
+    llm = create_llm(client)
+
+    with pytest.raises(LLMTransientError):
+        llm.complete("System", [Message(role="user", content="Hello")])
+
+
+@pytest.mark.parametrize("status_code", [401, 403])
+def test_authentication_errors_become_configuration_errors(
+    status_code: int,
+) -> None:
+    client = Mock()
+    client.models.generate_content.side_effect = errors.APIError(
+        code=status_code,
+        response_json={"error": "Authentication failed"},
+    )
+
+    llm = create_llm(client)
+
+    with pytest.raises(LLMConfigurationError):
+        llm.complete("System", [Message(role="user", content="Hello")])
+
+
+def test_invalid_request_becomes_request_error() -> None:
+    client = Mock()
+    client.models.generate_content.side_effect = errors.APIError(
+        code=400,
+        response_json={"error": "Invalid request"},
+    )
+
+    llm = create_llm(client)
+
+    with pytest.raises(LLMRequestError):
+        llm.complete("System", [Message(role="user", content="Hello")])
+
+
+def test_unexpected_programming_error_is_not_translated() -> None:
+    client = Mock()
+    client.models.generate_content.side_effect = AttributeError(
+        "Unexpected bug"
+    )
+
+    llm = create_llm(client)
+
+    with pytest.raises(AttributeError):
+        llm.complete("System", [Message(role="user", content="Hello")])
+
