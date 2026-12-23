@@ -1,0 +1,31 @@
+
+from codeagent.config import Settings
+from codeagent.domain.ports import LLM
+from codeagent.llm.errors import LLMConfigurationError
+from codeagent.llm.fallback_llm import FallbackLLM
+from codeagent.llm.gemini_llm import GeminiLLM
+from codeagent.llm.ollama_llm import OllamaLLM
+
+
+def create_llm(settings: Settings) -> LLM:
+    """Create the primary Ollama provider with Gemini as fallback."""
+
+    if not settings.gemini_api_key:
+        raise LLMConfigurationError(
+            "Gemini API key is required to configure the fallback provider."
+        )
+
+    ollama = OllamaLLM(
+        model=settings.ollama_model,
+        host=settings.ollama_host,
+    )
+
+    gemini = GeminiLLM(
+        model=settings.gemini_model,
+        api_key=settings.gemini_api_key,
+    )
+
+    return FallbackLLM(
+        primary=ollama,
+        fallback=gemini,
+    )
