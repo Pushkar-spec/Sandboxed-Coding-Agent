@@ -58,6 +58,7 @@ class TaskSpec(BaseModel):  # for fallback
     assumptions: tuple[str, ...] = ()
     expected_artifacts: tuple[str, ...] = ()
     unresolved_ambiguities: tuple[str, ...] = ()
+    original_task: str | None = None
 
 
 class TaskAnalysis(BaseModel):
@@ -122,6 +123,24 @@ class ExecutionStepStatus(StrEnum):
     BLOCKED = "blocked"
 
 
+class EvaluationReport(BaseModel):
+    """Result of evaluating generated code against task requirements."""
+
+    passed: bool
+    feedback: tuple[str, ...] = ()
+    failed_criteria: tuple[str, ...] = ()
+
+
+class EvaluationStatus(StrEnum):
+    """Explicit lifecycle status of the evaluation stage."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    ERROR = "error"
+    NOT_PERFORMED = "not_performed"
+    NOT_REQUIRED = "not_required"
+
+
 class ExecutionStepResult(BaseModel):
     """Outcome of one execution-plan step."""
 
@@ -129,6 +148,7 @@ class ExecutionStepResult(BaseModel):
     status: ExecutionStepStatus = ExecutionStepStatus.PENDING
     output: str | None = None
     error_message: str | None = None
+    failure_kind: FailureKind | None = None
     runtime_report: RuntimeReport | None = None
 
 
@@ -138,15 +158,9 @@ class ExecutionReport(BaseModel):
     plan_summary: str = Field(min_length=1, max_length=500)
     status: RunStatus
     step_results: tuple[ExecutionStepResult, ...] = ()
+    evaluation_status: EvaluationStatus = EvaluationStatus.NOT_PERFORMED
+    evaluation_report: EvaluationReport | None = None
     error_message: str | None = None
-
-
-class EvaluationReport(BaseModel):
-    """Result of evaluating generated code against task requirements."""
-
-    passed: bool
-    feedback: tuple[str, ...] = ()
-    failed_criteria: tuple[str, ...] = ()
 
 
 class AttemptRecord(BaseModel):

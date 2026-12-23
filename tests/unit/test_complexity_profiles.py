@@ -1,5 +1,11 @@
-from codeagent.domain.model import Complexity, TaskAnalysis
-from codeagent.domain.profiles import PROFILES, default_spec, task_spec_from_analysis
+from codeagent.domain.model import Complexity, TaskAnalysis, TaskSpec
+from codeagent.domain.profiles import (
+    PROFILES,
+    default_spec,
+    sandbox_config_for_complexity,
+    sandbox_config_for_task,
+    task_spec_from_analysis,
+)
 
 
 def test_all_complexity_profiles_have_configurations() -> None:
@@ -62,3 +68,19 @@ def test_task_spec_from_simple_analysis() -> None:
     assert spec.task == "Build a calculator."
     assert spec.complexity == Complexity.SIMPLE
     assert spec.acceptance_criteria == ("Support addition",)
+
+
+def test_sandbox_config_mapping_uses_complexity_profiles() -> None:
+    simple_config = sandbox_config_for_complexity(Complexity.SIMPLE)
+    assert simple_config.timeout_s == 15
+    assert simple_config.memory_limit_mb == 256
+    assert simple_config.cpu_limit == 0.5
+    assert simple_config.network_enabled is False
+    assert simple_config.packages == []
+
+    complex_spec = TaskSpec(task="Build system", complexity=Complexity.COMPLEX)
+    complex_config = sandbox_config_for_task(complex_spec)
+    assert complex_config.timeout_s == 180
+    assert complex_config.memory_limit_mb == 1024
+    assert complex_config.cpu_limit == 2.0
+    assert complex_config.network_enabled is False

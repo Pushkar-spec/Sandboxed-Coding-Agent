@@ -1,10 +1,14 @@
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from codeagent.application.code_generator import CodeGenerator
-from codeagent.application.execution.resource_policy import ResourcePolicy
+from codeagent.application.code_generator import CodeGenerationError, CodeGenerator
+from codeagent.application.execution.resource_policy import ResourcePolicy, ResourcePolicyError
 from codeagent.application.execution.runtime_monitor import RuntimeMonitor
-from codeagent.application.execution.workspace_manager import ExecutionWorkspaceManager
+from codeagent.application.execution.workspace_manager import (
+    ExecutionWorkspaceManager,
+    WorkspaceSecurityError,
+)
 from codeagent.application.path_safety import normalize_safe_relative_path
 from codeagent.application.repository_discovery.content_reader import (
     FileContentReader,
@@ -19,13 +23,17 @@ from codeagent.application.repository_discovery.sensitive_file_filter import (
 from codeagent.application.testing.test_execution_pipeline import (
     TestExecutionPipeline,
 )
+from codeagent.application.testing.test_generator import TestGenerationError
+from codeagent.application.testing.test_harness_validator import TestHarnessValidationError
 from codeagent.domain.model import (
     EvaluationReport,
+    EvaluationStatus,
     ExecutionReport,
     ExecutionStep,
     ExecutionStepResult,
     ExecutionStepStatus,
     ExecutionStepType,
+    FailureKind,
     PlanningResult,
     RunStatus,
     RuntimeReport,
@@ -36,6 +44,29 @@ from codeagent.domain.model import (
 from codeagent.domain.ports import Sandbox
 from codeagent.evaluation.evaluator import Evaluator
 from codeagent.evaluation.test_report_parser import TestReportParser
+from codeagent.llm.errors import LLMProviderError
+
+logger = logging.getLogger(__name__)
+
+OPERATIONAL_STEP_EXCEPTIONS = (
+    LLMProviderError,
+    CodeGenerationError,
+    TestGenerationError,
+    ResourcePolicyError,
+    WorkspaceSecurityError,
+    TestHarnessValidationError,
+    ValueError,
+    OSError,
+    TimeoutError,
+    RuntimeError,
+)
+
+OPERATIONAL_EVALUATION_EXCEPTIONS = (
+    ValueError,
+    OSError,
+    TimeoutError,
+    RuntimeError,
+)
 
 
 @dataclass
@@ -80,20 +111,14 @@ class ExecutionController:
             if workspace_manager is not None
             else ExecutionWorkspaceManager(sensitive_file_filter=sensitive_file_filter)
         )
-        self.resource_policy = (
-            resource_policy if resource_policy is not None else ResourcePolicy()
-        )
-        self.workspace_manager = (
-            workspace_manager
-            if workspace_manager is not None
-            else ExecutionWorkspaceManager(sensitive_file_filter=sensitive_file_filter)
-        )
 
     def execute(
         self,
         task_spec: TaskSpec,
         planning_result: PlanningResult,
         repository_context: RepositoryContext,
+        *,
+        require_evaluation: bool = True,
     ) -> ExecutionReport:
         """Execute a validated plan and return a structured report."""
 
@@ -148,7 +173,8 @@ class ExecutionController:
                 if not dependencies_succeeded:
                     continue
 
-                # Execute the individual step.
+                # Catch known operational exceptions so step failures are recorded structurally,
+                # while unexpected programming errors (e.g. AttributeError, TypeError) propagate.
                 try:
                     result = self._execute_step(
                         step=step,
@@ -157,12 +183,20 @@ class ExecutionController:
                         repository_context=state.repository_context,
                         state=state,
                     )
-
-                except Exception as exc:
+                except OPERATIONAL_STEP_EXCEPTIONS as exc:
+                    failure_kind = self._classify_step_failure(step=step, exc=exc)
+                    logger.warning(
+                        "Step '%s' failed with %s (%s): %s",
+                        step.step_id,
+                        failure_kind.value,
+                        type(exc).__name__,
+                        exc,
+                    )
                     result = ExecutionStepResult(
                         step_id=step.step_id,
                         status=ExecutionStepStatus.FAILED,
                         error_message=f"Step execution failed: {exc}",
+                        failure_kind=failure_kind,
                     )
 
                 step_results[step.step_id] = result
@@ -184,37 +218,66 @@ class ExecutionController:
                 pending_steps.clear()
                 break
 
-        # Evaluate the solution only after successful execution and testing.
-        evaluation_error: str | None = None
+        # Determine whether every planned step succeeded.
+        all_steps_succeeded = all(
+            result.status == ExecutionStepStatus.SUCCEEDED for result in step_results.values()
+        )
 
-        if (
+        # Evaluate the solution unless evaluation is explicitly not required.
+        evaluation_error: str | None = None
+        evaluation_status = (
+            EvaluationStatus.NOT_REQUIRED
+            if not require_evaluation
+            else EvaluationStatus.NOT_PERFORMED
+        )
+
+        if require_evaluation and (
             state.runtime_report is not None
             and state.runtime_report.status == RunStatus.SUCCEEDED
             and state.test_report is not None
             and state.test_report.passed
         ):
             try:
-                state.evaluation_report = self._evaluate_solution(
+                evaluation_report = self._evaluate_solution(
                     task_spec=task_spec,
                     runtime_report=state.runtime_report,
                     test_report=state.test_report,
                 )
-
-            except Exception as exc:
+            except OPERATIONAL_EVALUATION_EXCEPTIONS as exc:
+                logger.warning(
+                    "Solution evaluation failed (%s): %s",
+                    type(exc).__name__,
+                    exc,
+                )
                 evaluation_error = f"Solution evaluation failed: {exc}"
+                evaluation_status = EvaluationStatus.ERROR
+            else:
+                if isinstance(evaluation_report, EvaluationReport):
+                    state.evaluation_report = evaluation_report
+                    evaluation_status = (
+                        EvaluationStatus.PASSED
+                        if evaluation_report.passed
+                        else EvaluationStatus.FAILED
+                    )
+                else:
+                    evaluation_status = EvaluationStatus.NOT_PERFORMED
+                    evaluation_error = "Evaluation did not produce an evaluation report."
+        elif require_evaluation and all_steps_succeeded:
+            evaluation_error = (
+                "Required evaluation was not performed because execution and testing "
+                "did not complete."
+            )
 
-        # Determine whether every planned step succeeded.
-        all_steps_succeeded = all(
-            result.status == ExecutionStepStatus.SUCCEEDED for result in step_results.values()
-        )
-
-        # Determine whether evaluation succeeded.
-        evaluation_passed = evaluation_error is None and (
-            state.evaluation_report is None or state.evaluation_report.passed
+        evaluation_satisfied = evaluation_status == EvaluationStatus.NOT_REQUIRED or (
+            evaluation_status == EvaluationStatus.PASSED
+            and state.evaluation_report is not None
+            and state.evaluation_report.passed
         )
 
         overall_status = (
-            RunStatus.SUCCEEDED if all_steps_succeeded and evaluation_passed else RunStatus.FAILED
+            RunStatus.SUCCEEDED
+            if all_steps_succeeded and evaluation_satisfied
+            else RunStatus.FAILED
         )
 
         # Preserve the original execution plan order in the report.
@@ -237,8 +300,33 @@ class ExecutionController:
             plan_summary=execution_plan.plan_summary,
             status=overall_status,
             step_results=ordered_results,
+            evaluation_status=evaluation_status,
+            evaluation_report=state.evaluation_report,
             error_message=("; ".join(error_messages) if error_messages else None),
         )
+
+    @staticmethod
+    def _classify_step_failure(step: ExecutionStep, exc: Exception) -> FailureKind:
+        """Map known operational exceptions to domain failure categories."""
+
+        if isinstance(exc, (LLMProviderError, CodeGenerationError, TestGenerationError)):
+            return FailureKind.GENERATION_ERROR
+
+        if isinstance(exc, TimeoutError):
+            return FailureKind.TIMEOUT
+
+        if step.step_type == ExecutionStepType.GENERATE:
+            return FailureKind.GENERATION_ERROR
+
+        if isinstance(exc, (ResourcePolicyError, WorkspaceSecurityError, OSError)):
+            return FailureKind.SANDBOX_ERROR
+
+        if step.step_type == ExecutionStepType.TEST and isinstance(
+            exc, (TestHarnessValidationError, ValueError)
+        ):
+            return FailureKind.EVALUATION_FAILED
+
+        return FailureKind.SANDBOX_ERROR
 
     def _generate_solution(
         self,
@@ -431,6 +519,7 @@ class ExecutionController:
                 ),
                 output=runtime_report.sandbox_result.stdout,
                 error_message=runtime_report.failure_message,
+                failure_kind=runtime_report.failure_kind,
                 runtime_report=runtime_report,
             )
 
@@ -468,6 +557,7 @@ class ExecutionController:
                     if not test_report.passed
                     else None
                 ),
+                failure_kind=None if test_report.passed else FailureKind.EVALUATION_FAILED,
             )
 
         if step.step_type == ExecutionStepType.INSPECT:

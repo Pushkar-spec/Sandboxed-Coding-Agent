@@ -17,6 +17,7 @@ from codeagent.application.repository_discovery.models import (
     RepositoryContext,
 )
 from codeagent.domain.model import (
+    Complexity,
     ExecutionPlan,
     ExecutionStep,
     ExecutionStepType,
@@ -174,3 +175,51 @@ def test_pipeline_calls_execution_planner(
         task_spec=task_spec,
         repository_context=repository_context,
     )
+
+
+def test_pipeline_derives_sandbox_config_from_complexity_profile(
+    planner_mock: Mock,
+    repository_context: RepositoryContext,
+) -> None:
+    simple_spec = TaskSpec(
+        task="Implement user authentication",
+        complexity=Complexity.SIMPLE,
+        expected_artifacts=("src/login.py",),
+    )
+    pipeline = PlanningPipeline(
+        execution_planner=planner_mock,
+        plan_validator=PlanValidator(),
+        resource_policy=ResourcePolicy(),
+    )
+
+    result = pipeline.prepare(
+        task_spec=simple_spec,
+        repository_context=repository_context,
+    )
+
+    assert result.sandbox_config.timeout_s == 15
+    assert result.sandbox_config.memory_limit_mb == 256
+    assert result.sandbox_config.cpu_limit == 0.5
+    assert result.sandbox_config.network_enabled is False
+
+    complex_spec = TaskSpec(
+        task="Implement user authentication",
+        complexity=Complexity.COMPLEX,
+        expected_artifacts=("src/login.py",),
+    )
+    with pytest.raises(ResourcePolicyError, match="timeout"):
+        pipeline.prepare(
+            task_spec=complex_spec,
+            repository_context=repository_context,
+        )
+
+    permissive_pipeline = PlanningPipeline(
+        execution_planner=planner_mock,
+        plan_validator=PlanValidator(),
+        resource_policy=ResourcePolicy(max_timeout_s=180),
+    )
+    complex_result = permissive_pipeline.prepare(
+        task_spec=complex_spec,
+        repository_context=repository_context,
+    )
+    assert complex_result.sandbox_config.timeout_s == 180

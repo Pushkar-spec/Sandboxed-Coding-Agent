@@ -5,6 +5,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from codeagent.application.execution.execution_controller import ExecutionController
+from codeagent.application.execution.resource_policy import ResourcePolicy
+from codeagent.application.execution.workspace_manager import ExecutionWorkspaceManager
 from codeagent.application.repository_discovery.models import (
     FileContent,
     RepositoryContext,
@@ -14,10 +16,12 @@ from codeagent.application.repository_discovery.sensitive_file_filter import (
 )
 from codeagent.domain.model import (
     EvaluationReport,
+    EvaluationStatus,
     ExecutionPlan,
     ExecutionStep,
     ExecutionStepStatus,
     ExecutionStepType,
+    FailureKind,
     PlanningResult,
     RunStatus,
     RuntimeReport,
@@ -26,6 +30,7 @@ from codeagent.domain.model import (
     TaskSpec,
     TestSuiteReport,
 )
+from codeagent.llm.errors import LLMTransientError
 
 SOLUTION_CODE = "def add(a, b):\n    return a + b"
 
@@ -406,5 +411,170 @@ def test_controller_cleans_up_workspace_on_sandbox_exception(
     )
 
     assert report.status == RunStatus.FAILED
+    assert observed_workdir is not None
+    assert not observed_workdir.exists()
+
+
+def test_controller_preserves_custom_and_default_dependencies(
+    setup_controller: dict[str, Any],
+) -> None:
+    data = setup_controller
+    custom_policy = ResourcePolicy(max_timeout_s=45)
+    custom_workspace = ExecutionWorkspaceManager()
+
+    custom_controller = ExecutionController(
+        code_generator=data["code_generator"],
+        sandbox=data["sandbox"],
+        runtime_monitor=data["runtime_monitor"],
+        test_execution_pipeline=data["test_execution_pipeline"],
+        test_report_parser=data["test_report_parser"],
+        evaluator=data["evaluator"],
+        content_reader=MagicMock(),
+        sensitive_file_filter=SensitiveFileFilter(),
+        resource_policy=custom_policy,
+        workspace_manager=custom_workspace,
+    )
+    assert custom_controller.resource_policy is custom_policy
+    assert custom_controller.workspace_manager is custom_workspace
+
+    default_controller = ExecutionController(
+        code_generator=data["code_generator"],
+        sandbox=data["sandbox"],
+        runtime_monitor=data["runtime_monitor"],
+        test_execution_pipeline=data["test_execution_pipeline"],
+        test_report_parser=data["test_report_parser"],
+        evaluator=data["evaluator"],
+        content_reader=MagicMock(),
+        sensitive_file_filter=SensitiveFileFilter(),
+    )
+    assert isinstance(default_controller.resource_policy, ResourcePolicy)
+    assert isinstance(default_controller.workspace_manager, ExecutionWorkspaceManager)
+
+
+def test_controller_evaluation_outcomes_and_incomplete_stages(
+    setup_controller: dict[str, Any],
+) -> None:
+    data = setup_controller
+
+    # 1. Evaluation passes
+    pass_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+    assert pass_report.status == RunStatus.SUCCEEDED
+    assert pass_report.evaluation_status == EvaluationStatus.PASSED
+    assert pass_report.evaluation_report is not None
+
+    # 2. Evaluation fails
+    data["evaluator"].evaluate.return_value = EvaluationReport(
+        passed=False,
+        failed_criteria=("Missing CSV output.",),
+    )
+    fail_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+    assert fail_report.status == RunStatus.FAILED
+    assert fail_report.evaluation_status == EvaluationStatus.FAILED
+
+    # 3. Evaluation raises operational exception
+    data["evaluator"].evaluate.side_effect = RuntimeError("Evaluation unavailable")
+    err_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+    assert err_report.status == RunStatus.FAILED
+    assert err_report.evaluation_status == EvaluationStatus.ERROR
+
+    # 4. Evaluation required but evaluator returns None
+    data["evaluator"].evaluate.side_effect = None
+    data["evaluator"].evaluate.return_value = None
+    none_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+    assert none_report.status == RunStatus.FAILED
+    assert none_report.evaluation_status == EvaluationStatus.NOT_PERFORMED
+
+    # 5. Required evaluation not performed because plan omitted TEST stage
+    incomplete_plan = PlanningResult(
+        plan=ExecutionPlan(
+            plan_summary="Generate and execute without testing",
+            steps=(
+                ExecutionStep(
+                    step_id="generate",
+                    step_type=ExecutionStepType.GENERATE,
+                    description="Generate code",
+                ),
+                ExecutionStep(
+                    step_id="execute",
+                    step_type=ExecutionStepType.EXECUTE,
+                    description="Execute code",
+                    depends_on=("generate",),
+                ),
+            ),
+        ),
+        sandbox_config=SandboxConfig(),
+    )
+    incomplete_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=incomplete_plan,
+        repository_context=data["repository_context"],
+        require_evaluation=True,
+    )
+    assert incomplete_report.status == RunStatus.FAILED
+    assert incomplete_report.evaluation_status == EvaluationStatus.NOT_PERFORMED
+    assert incomplete_report.error_message is not None
+    assert "Required evaluation" in incomplete_report.error_message
+
+    # 6. Evaluation intentionally skipped when require_evaluation=False
+    skipped_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=incomplete_plan,
+        repository_context=data["repository_context"],
+        require_evaluation=False,
+    )
+    assert skipped_report.status == RunStatus.SUCCEEDED
+    assert skipped_report.evaluation_status == EvaluationStatus.NOT_REQUIRED
+
+
+def test_controller_classifies_provider_errors_and_propagates_bugs(
+    setup_controller: dict[str, Any],
+) -> None:
+    data = setup_controller
+
+    # Provider error in GENERATE is classified as GENERATION_ERROR, not SANDBOX_ERROR
+    data["code_generator"].generate.side_effect = LLMTransientError("Provider timeout")
+    provider_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+    assert provider_report.status == RunStatus.FAILED
+    assert provider_report.step_results[0].failure_kind == FailureKind.GENERATION_ERROR
+
+    # Unexpected programming error propagates and still cleans up workspace
+    data["code_generator"].generate.side_effect = None
+    data["code_generator"].generate.return_value = SOLUTION_CODE
+    observed_workdir: Path | None = None
+
+    def buggy_sandbox_run(code: str, workdir: Path, config: SandboxConfig) -> SandboxResult:
+        nonlocal observed_workdir
+        observed_workdir = workdir
+        raise AttributeError("Unexpected internal attribute bug")
+
+    data["sandbox"].run.side_effect = buggy_sandbox_run
+
+    with pytest.raises(AttributeError, match="Unexpected internal attribute bug"):
+        data["controller"].execute(
+            task_spec=data["task_spec"],
+            planning_result=data["planning_result"],
+            repository_context=data["repository_context"],
+        )
+
     assert observed_workdir is not None
     assert not observed_workdir.exists()

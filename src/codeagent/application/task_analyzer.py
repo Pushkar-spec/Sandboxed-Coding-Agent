@@ -49,9 +49,11 @@ Rules:
         if not task or not task.strip():
             raise ValueError("Task cannot be empty.")
 
+        cleaned_task = task.strip()
+
         response = self.llm.complete(
             system=self.SYSTEM_PROMPT,
-            messages=[Message(role="user", content=task.strip())],
+            messages=[Message(role="user", content=cleaned_task)],
         )
 
         try:
@@ -60,7 +62,7 @@ Rules:
         except (json.JSONDecodeError, ValueError, ValidationError) as exc:
             raise TaskAnalysisError("The LLM returned an invalid task analysis.") from exc
 
-        return task_spec_from_analysis(analysis)
+        return task_spec_from_analysis(analysis, original_task=cleaned_task)
 
     @staticmethod
     def _extract_json(response_text: str) -> dict[str, Any]:

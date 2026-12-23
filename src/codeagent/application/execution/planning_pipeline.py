@@ -7,6 +7,7 @@ from codeagent.domain.model import (
     SandboxConfig,
     TaskSpec,
 )
+from codeagent.domain.profiles import sandbox_config_for_task
 
 
 class PlanningPipeline:
@@ -26,7 +27,7 @@ class PlanningPipeline:
         self,
         task_spec: TaskSpec,
         repository_context: RepositoryContext,
-        sandbox_config: SandboxConfig,
+        sandbox_config: SandboxConfig | None = None,
     ) -> PlanningResult:
         plan = self.execution_planner.plan(
             task_spec=task_spec,
@@ -39,7 +40,10 @@ class PlanningPipeline:
             repository_context=repository_context,
         )
 
-        approved_config = self.resource_policy.validate(sandbox_config)
+        candidate_config = (
+            sandbox_config if sandbox_config is not None else sandbox_config_for_task(task_spec)
+        )
+        approved_config = self.resource_policy.validate(candidate_config)
 
         return PlanningResult(
             plan=validated_plan,

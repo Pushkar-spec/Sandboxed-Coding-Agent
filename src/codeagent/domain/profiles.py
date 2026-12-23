@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from codeagent.domain.model import Complexity, TaskAnalysis, TaskSpec
+from codeagent.domain.model import Complexity, SandboxConfig, TaskAnalysis, TaskSpec
 
 
 @dataclass(frozen=True)
@@ -40,15 +40,18 @@ PROFILES: dict[Complexity, Profile] = {
 def default_spec(task: str) -> TaskSpec:  # for fallback -> if analyzer fails.
     """Return a standard fallback specification when task analysis is unavailable."""
 
-    PROFILES[Complexity.STANDARD]
-
     return TaskSpec(
         task=task,
         complexity=Complexity.STANDARD,
+        original_task=task,
     )
 
 
-def task_spec_from_analysis(analysis: TaskAnalysis) -> TaskSpec:
+def task_spec_from_analysis(
+    analysis: TaskAnalysis,
+    *,
+    original_task: str | None = None,
+) -> TaskSpec:
     """Convert validated task analysis into an application-controlled TaskSpec."""
 
     return TaskSpec(
@@ -58,4 +61,24 @@ def task_spec_from_analysis(analysis: TaskAnalysis) -> TaskSpec:
         assumptions=analysis.assumptions,
         expected_artifacts=analysis.expected_artifacts,
         unresolved_ambiguities=analysis.unresolved_ambiguities,
+        original_task=original_task,
     )
+
+
+def sandbox_config_for_complexity(complexity: Complexity) -> SandboxConfig:
+    """Derive a least-privilege SandboxConfig from a complexity profile."""
+
+    profile = PROFILES[complexity]
+    return SandboxConfig(
+        timeout_s=profile.timeout_s,
+        memory_limit_mb=profile.memory_limit_mb,
+        cpu_limit=profile.cpu_limit,
+        network_enabled=False,
+        packages=[],
+    )
+
+
+def sandbox_config_for_task(task_spec: TaskSpec) -> SandboxConfig:
+    """Derive the initial SandboxConfig for a validated TaskSpec."""
+
+    return sandbox_config_for_complexity(task_spec.complexity)

@@ -27,9 +27,11 @@ def test_simple_task_uses_simple_profile() -> None:
         """
     )
 
-    result = analyzer.analyze("Build a calculator.")
+    result = analyzer.analyze("  Build a calculator.  ")
 
     assert result.complexity == Complexity.SIMPLE
+    assert result.task == "Build a simple calculator."
+    assert result.original_task == "Build a calculator."
 
 
 def test_complex_task_uses_complex_profile() -> None:
@@ -101,3 +103,5 @@ def test_incomplete_response_raises_analysis_error() -> None:
     result = analyzer.analyze("Build a calculator.")
 
     assert result.complexity == Complexity.SIMPLE
+    assert result.task == "Build a calculator."
+    assert result.original_task == "Build a calculator."
