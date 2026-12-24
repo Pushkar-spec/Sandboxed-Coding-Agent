@@ -295,7 +295,42 @@ class ExecutionController:
         if state.evaluation_report is not None:
             error_messages.extend(state.evaluation_report.failed_criteria)
 
-        # Construct and return the final execution report.
+        # Determine the overall failure category.
+        overall_failure_kind: FailureKind | None = next(
+            (
+                result.failure_kind
+                for result in ordered_results
+                if result.status == ExecutionStepStatus.FAILED and result.failure_kind is not None
+            ),
+            None,
+        )
+
+        # If execution steps succeeded but required evaluation failed,
+        # classify the overall failure as an evaluation failure.
+        if (
+            overall_status == RunStatus.FAILED
+            and overall_failure_kind is None
+            and (
+                evaluation_status
+                in (
+                    EvaluationStatus.FAILED,
+                    EvaluationStatus.ERROR,
+                )
+                or (
+                    evaluation_status == EvaluationStatus.NOT_PERFORMED
+                    and require_evaluation
+                    and all_steps_succeeded
+                )
+            )
+        ):
+            overall_failure_kind = FailureKind.EVALUATION_FAILED
+
+        # Get the sandbox result, if solution execution occurred.
+        sandbox_result = (
+            state.runtime_report.sandbox_result if state.runtime_report is not None else None
+        )
+
+        # Construct the complete execution report.
         return ExecutionReport(
             plan_summary=execution_plan.plan_summary,
             status=overall_status,
@@ -303,6 +338,11 @@ class ExecutionController:
             evaluation_status=evaluation_status,
             evaluation_report=state.evaluation_report,
             error_message=("; ".join(error_messages) if error_messages else None),
+            generated_code=state.solution_code,
+            sandbox_result=sandbox_result,
+            test_report=state.test_report,
+            failure_kind=overall_failure_kind,
+            execution_duration_s=state.cumulative_execution_s,
         )
 
     @staticmethod

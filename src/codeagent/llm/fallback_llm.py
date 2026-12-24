@@ -1,4 +1,3 @@
-
 import logging
 
 from codeagent.domain.model import LLMResponse, Message
@@ -40,6 +39,5 @@ class FallbackLLM:
 
             except Exception as fallback_error:
                 raise RuntimeError(
-                    "Primary and fallback LLM providers failed. "
-                    f"Primary error: {primary_error}"
+                    f"Primary and fallback LLM providers failed. Primary error: {primary_error}"
                 ) from fallback_error

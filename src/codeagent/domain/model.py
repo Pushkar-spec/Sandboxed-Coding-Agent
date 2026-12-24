@@ -152,17 +152,6 @@ class ExecutionStepResult(BaseModel):
     runtime_report: RuntimeReport | None = None
 
 
-class ExecutionReport(BaseModel):
-    """Overall outcome of executing one execution plan."""
-
-    plan_summary: str = Field(min_length=1, max_length=500)
-    status: RunStatus
-    step_results: tuple[ExecutionStepResult, ...] = ()
-    evaluation_status: EvaluationStatus = EvaluationStatus.NOT_PERFORMED
-    evaluation_report: EvaluationReport | None = None
-    error_message: str | None = None
-
-
 class AttemptRecord(BaseModel):
     """Record of one code-generation and execution attempt."""
 
@@ -199,6 +188,25 @@ class TestSuiteReport(BaseModel):
     passed_tests: int = Field(ge=0)
     failed_tests: int = Field(ge=0)
     failures: tuple[TestFailure, ...] = ()
+
+
+class ExecutionReport(BaseModel):
+    """Overall outcome of executing one execution plan."""
+
+    plan_summary: str = Field(min_length=1, max_length=500)
+    status: RunStatus
+    step_results: tuple[ExecutionStepResult, ...] = ()
+
+    evaluation_status: EvaluationStatus = EvaluationStatus.NOT_PERFORMED
+    evaluation_report: EvaluationReport | None = None
+    error_message: str | None = None
+
+    # Attempt-level execution information
+    generated_code: str | None = None
+    sandbox_result: SandboxResult | None = None
+    test_report: TestSuiteReport | None = None
+    failure_kind: FailureKind | None = None
+    execution_duration_s: float = Field(default=0.0, ge=0)
 
 
 class TestExecutionResult(BaseModel):

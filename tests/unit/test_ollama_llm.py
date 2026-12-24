@@ -99,7 +99,7 @@ def test_connection_error_becomes_transient_error() -> None:
     with pytest.raises(LLMTransientError):
         llm.complete("System", [Message(role="user", content="Hello")])
 
-    
+
 def test_timeout_becomes_transient_error() -> None:
     client = Mock()
     client.chat.side_effect = httpx.TimeoutException("Request timed out")

@@ -1,4 +1,3 @@
-
 import httpx
 from google import genai
 from google.genai import Client, errors, types
@@ -23,9 +22,7 @@ class GeminiLLM:
         self.model = model
 
         if client is None and not api_key:
-            raise LLMConfigurationError(
-                "Gemini API key is required."
-            )
+            raise LLMConfigurationError("Gemini API key is required.")
 
         self.client = client or genai.Client(api_key=api_key)
 
@@ -54,33 +51,21 @@ class GeminiLLM:
             )
 
         except (httpx.ConnectError, httpx.TimeoutException, httpx.NetworkError) as exc:
-            raise LLMTransientError(
-                "Gemini connection failed or timed out."
-            ) from exc
+            raise LLMTransientError("Gemini connection failed or timed out.") from exc
 
         except errors.APIError as exc:
             if exc.code == 429 or exc.code >= 500:
-                raise LLMTransientError(
-                    f"Gemini temporary API failure: {exc}"
-                ) from exc
+                raise LLMTransientError(f"Gemini temporary API failure: {exc}") from exc
 
             if exc.code in (401, 403):
-                raise LLMConfigurationError(
-                    f"Gemini authentication failure: {exc}"
-                ) from exc
+                raise LLMConfigurationError(f"Gemini authentication failure: {exc}") from exc
 
-            raise LLMRequestError(
-                f"Gemini rejected the request: {exc}"
-            ) from exc
+            raise LLMRequestError(f"Gemini rejected the request: {exc}") from exc
 
         usage = response.usage_metadata
 
         return LLMResponse(
             text=response.text or "",
-            input_tokens=(
-                usage.prompt_token_count or 0 if usage else 0
-            ),
-            output_tokens=(
-                usage.candidates_token_count or 0 if usage else 0
-            ),
+            input_tokens=(usage.prompt_token_count or 0 if usage else 0),
+            output_tokens=(usage.candidates_token_count or 0 if usage else 0),
         )

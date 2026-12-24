@@ -112,15 +112,14 @@ def test_gemini_llm_handles_missing_usage_metadata() -> None:
 
     assert response.output_tokens == 0
 
+
 def create_llm(client: Mock) -> GeminiLLM:
     return GeminiLLM(client=client)
 
 
 def test_connection_error_becomes_transient_error() -> None:
     client = Mock()
-    client.models.generate_content.side_effect = httpx.ConnectError(
-        "Connection refused"
-    )
+    client.models.generate_content.side_effect = httpx.ConnectError("Connection refused")
 
     llm = create_llm(client)
 
@@ -130,9 +129,7 @@ def test_connection_error_becomes_transient_error() -> None:
 
 def test_timeout_becomes_transient_error() -> None:
     client = Mock()
-    client.models.generate_content.side_effect = httpx.TimeoutException(
-        "Request timed out"
-    )
+    client.models.generate_content.side_effect = httpx.TimeoutException("Request timed out")
 
     llm = create_llm(client)
 
@@ -187,12 +184,9 @@ def test_invalid_request_becomes_request_error() -> None:
 
 def test_unexpected_programming_error_is_not_translated() -> None:
     client = Mock()
-    client.models.generate_content.side_effect = AttributeError(
-        "Unexpected bug"
-    )
+    client.models.generate_content.side_effect = AttributeError("Unexpected bug")
 
     llm = create_llm(client)
 
     with pytest.raises(AttributeError):
         llm.complete("System", [Message(role="user", content="Hello")])
-

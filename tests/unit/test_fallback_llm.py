@@ -1,4 +1,3 @@
-
 from unittest.mock import Mock
 
 import pytest
@@ -40,9 +39,7 @@ def test_primary_success_does_not_call_fallback(
     result = llm.complete("You are a coding agent.", messages)
 
     assert result == successful_response
-    primary.complete.assert_called_once_with(
-        "You are a coding agent.", messages
-    )
+    primary.complete.assert_called_once_with("You are a coding agent.", messages)
     fallback.complete.assert_not_called()
 
 
@@ -62,9 +59,7 @@ def test_transient_primary_failure_calls_fallback(
 
     assert result == successful_response
     primary.complete.assert_called_once()
-    fallback.complete.assert_called_once_with(
-        "You are a coding agent.", messages
-    )
+    fallback.complete.assert_called_once_with("You are a coding agent.", messages)
 
 
 @pytest.mark.parametrize(
