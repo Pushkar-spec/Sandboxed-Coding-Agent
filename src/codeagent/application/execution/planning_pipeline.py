@@ -4,6 +4,7 @@ from codeagent.application.execution.resource_policy import ResourcePolicy
 from codeagent.application.repository_discovery.models import RepositoryContext
 from codeagent.domain.model import (
     PlanningResult,
+    RetryFeedback,
     SandboxConfig,
     TaskSpec,
 )
@@ -28,10 +29,12 @@ class PlanningPipeline:
         task_spec: TaskSpec,
         repository_context: RepositoryContext,
         sandbox_config: SandboxConfig | None = None,
+        retry_feedback: tuple[RetryFeedback, ...] = (),
     ) -> PlanningResult:
         plan = self.execution_planner.plan(
             task_spec=task_spec,
             repository_context=repository_context,
+            retry_feedback=retry_feedback,
         )
 
         validated_plan = self.plan_validator.validate(

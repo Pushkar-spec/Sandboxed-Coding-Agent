@@ -174,6 +174,7 @@ def test_pipeline_calls_execution_planner(
     planner_mock.plan.assert_called_once_with(
         task_spec=task_spec,
         repository_context=repository_context,
+        retry_feedback=(),
     )
 
 
