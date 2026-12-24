@@ -13,6 +13,8 @@ from codeagent.application.repository_discovery.models import (
 from codeagent.domain.model import (
     ExecutionPlan,
     ExecutionStepType,
+    FailureKind,
+    RetryFeedback,
     TaskSpec,
 )
 from codeagent.llm.fake_llm import FakeLLM
@@ -201,3 +203,61 @@ def test_plan_respects_file_content_size_limit() -> None:
 
     for file in file_contents:
         assert len(file["content"]) <= planner.MAX_FILE_CONTENT_CHARS
+
+
+def test_build_payload_includes_retry_feedback() -> None:
+    planner, _ = create_planner(create_valid_plan_response())
+    task_spec = create_task_spec()
+    repository_context = create_repository_context()
+
+    feedback = RetryFeedback(
+        attempt_number=1,
+        failure_kind=FailureKind.EXECUTION_ERROR,
+        failure_message="TypeError occurred",
+    )
+
+    payload = planner._build_payload(
+        task_spec,
+        repository_context,
+        retry_feedback=(feedback,),
+    )
+
+    assert len(payload["retry_feedback"]) == 1
+    assert payload["retry_feedback"][0]["failure_message"] == "TypeError occurred"
+
+
+def test_build_payload_keeps_only_latest_two_feedbacks() -> None:
+    planner, _ = create_planner(create_valid_plan_response())
+    task_spec = create_task_spec()
+    repository_context = create_repository_context()
+
+    feedback = tuple(
+        RetryFeedback(
+            attempt_number=i,
+            failure_message=f"Failure {i}",
+        )
+        for i in range(1, 4)
+    )
+
+    payload = planner._build_payload(
+        task_spec,
+        repository_context,
+        retry_feedback=feedback,
+    )
+
+    assert len(payload["retry_feedback"]) == 2
+    assert payload["retry_feedback"][0]["attempt_number"] == 2
+    assert payload["retry_feedback"][1]["attempt_number"] == 3
+
+
+def test_build_payload_without_feedback_returns_empty_list() -> None:
+    planner, _ = create_planner(create_valid_plan_response())
+    task_spec = create_task_spec()
+    repository_context = create_repository_context()
+
+    payload = planner._build_payload(
+        task_spec,
+        repository_context,
+    )
+
+    assert payload["retry_feedback"] == []
