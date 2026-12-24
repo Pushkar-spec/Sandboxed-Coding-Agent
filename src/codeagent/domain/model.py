@@ -94,6 +94,39 @@ class FailureKind(StrEnum):
     EVALUATION_FAILED = "evaluation_failed"
 
 
+class RetryFeedback(BaseModel):
+    """Bounded diagnostic information from a previous execution attempt."""
+
+    attempt_number: int = Field(gt=0)
+
+    failure_kind: FailureKind | None = None
+
+    failure_message: str | None = Field(
+        default=None,
+        max_length=1000,
+    )
+
+    stdout_excerpt: str | None = Field(
+        default=None,
+        max_length=1000,
+    )
+
+    stderr_excerpt: str | None = Field(
+        default=None,
+        max_length=1500,
+    )
+
+    failed_tests: tuple[str, ...] = Field(
+        default=(),
+        max_length=5,
+    )
+
+    failed_criteria: tuple[str, ...] = Field(
+        default=(),
+        max_length=5,
+    )
+
+
 class RunStatus(StrEnum):
     """Terminal status of an agent run."""
 

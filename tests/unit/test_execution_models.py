@@ -8,6 +8,7 @@ from codeagent.domain.model import (
     ExecutionStepResult,
     ExecutionStepStatus,
     FailureKind,
+    RetryFeedback,
     RunResult,
     RunStatus,
     RuntimeReport,
@@ -183,3 +184,59 @@ def test_execution_report_failure_with_blocked_step() -> None:
 
     assert report.status == RunStatus.FAILED
     assert report.step_results[2].status == ExecutionStepStatus.BLOCKED
+
+
+def test_retry_feedback_stores_failure_details() -> None:
+    feedback = RetryFeedback(
+        attempt_number=1,
+        failure_kind=FailureKind.EXECUTION_ERROR,
+        failure_message="TypeError occurred",
+        stdout_excerpt="Starting execution",
+        stderr_excerpt="TypeError: unsupported operand",
+        failed_tests=("test_addition",),
+        failed_criteria=("Addition must return the correct result",),
+    )
+
+    assert feedback.attempt_number == 1
+    assert feedback.failure_kind == FailureKind.EXECUTION_ERROR
+    assert feedback.failure_message == "TypeError occurred"
+    assert feedback.failed_tests == ("test_addition",)
+
+
+def test_retry_feedback_has_empty_defaults() -> None:
+    feedback = RetryFeedback(attempt_number=1)
+
+    assert feedback.failure_kind is None
+    assert feedback.failure_message is None
+    assert feedback.stdout_excerpt is None
+    assert feedback.stderr_excerpt is None
+    assert feedback.failed_tests == ()
+    assert feedback.failed_criteria == ()
+
+
+def test_retry_feedback_rejects_non_positive_attempt_number() -> None:
+    with pytest.raises(ValidationError):
+        RetryFeedback(attempt_number=0)
+
+
+def test_retry_feedback_rejects_too_many_failed_tests() -> None:
+    with pytest.raises(ValidationError):
+        RetryFeedback(
+            attempt_number=1,
+            failed_tests=(
+                "test_1",
+                "test_2",
+                "test_3",
+                "test_4",
+                "test_5",
+                "test_6",
+            ),
+        )
+
+
+def test_retry_feedback_rejects_oversized_error_message() -> None:
+    with pytest.raises(ValidationError):
+        RetryFeedback(
+            attempt_number=1,
+            failure_message="x" * 1001,
+        )
