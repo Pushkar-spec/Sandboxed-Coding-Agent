@@ -157,24 +157,30 @@ class ResourcePolicy:
                 f"({self.max_attempts})."
             )
 
+    
     def validate_cumulative_time(
         self,
         elapsed_s: float,
         next_timeout_s: int = 0,
     ) -> None:
-        """Validate that cumulative execution duration stays within policy limits."""
+        """Validate that the next execution fits within the cumulative time budget."""
 
         if elapsed_s < 0:
             raise ResourcePolicyError("Elapsed execution time cannot be negative.")
 
-        if elapsed_s > self.max_cumulative_execution_s:
+        if next_timeout_s < 0:
+            raise ResourcePolicyError("Next execution timeout cannot be negative.")
+
+        if elapsed_s >= self.max_cumulative_execution_s:
             raise ResourcePolicyError(
-                f"Cumulative execution time ({elapsed_s:.2f}s) exceeds the maximum allowed "
-                f"({self.max_cumulative_execution_s:.2f}s)."
+                f"Cumulative execution time budget "
+                f"({self.max_cumulative_execution_s:.2f}s) is exhausted."
             )
 
-        if next_timeout_s > 0 and elapsed_s >= self.max_cumulative_execution_s:
+        remaining_s = self.max_cumulative_execution_s - elapsed_s
+
+        if next_timeout_s > remaining_s:
             raise ResourcePolicyError(
-                f"Cumulative execution time budget ({self.max_cumulative_execution_s:.2f}s) "
-                "is exhausted."
+                f"Next execution timeout ({next_timeout_s}s) exceeds "
+                f"the remaining cumulative execution budget ({remaining_s:.2f}s)."
             )

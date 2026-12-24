@@ -1,3 +1,4 @@
+
 from pathlib import Path
 
 from codeagent.application.execution.execution_controller import (
@@ -70,27 +71,30 @@ class CodingAgent:
         for attempt_number in range(1, max_attempts + 1):
             self.resource_policy.validate_attempt(attempt_number)
 
-            self.resource_policy.validate_cumulative_time(
-                elapsed_s=cumulative_execution_s,
-            )
-
-            # 5. Generate a fresh plan, using previous failure feedback.
+            # 5. Generate and validate the execution plan.
             planning_result = self.planning_pipeline.prepare(
                 task_spec=task_spec,
                 repository_context=repository_context,
                 retry_feedback=tuple(retry_feedback),
             )
 
-            # 6. Execute the plan.
+            # 6. Check whether the execution budget is exhausted.
+            self.resource_policy.validate_cumulative_time(
+                elapsed_s=cumulative_execution_s,
+                next_timeout_s=planning_result.sandbox_config.timeout_s,
+            )
+
+            # 7. Execute the plan.
             execution_report = self.execution_controller.execute(
                 task_spec=task_spec,
                 planning_result=planning_result,
                 repository_context=repository_context,
             )
 
+            # 8. Update cumulative execution time.
             cumulative_execution_s += execution_report.execution_duration_s
 
-            # 7. Save this attempt's result.
+            # 9. Record the attempt.
             attempt = AttemptRecord(
                 attempt_number=attempt_number,
                 generated_code=execution_report.generated_code,
@@ -99,35 +103,30 @@ class CodingAgent:
                 failure_kind=execution_report.failure_kind,
                 failure_message=execution_report.error_message,
             )
-
             attempts.append(attempt)
 
-            # 8. Stop immediately if execution succeeded.
+            # 10. Return immediately if execution succeeds.
             if execution_report.status == RunStatus.SUCCEEDED:
                 return RunResult(
                     task_spec=task_spec,
                     status=RunStatus.SUCCEEDED,
                     attempts=tuple(attempts),
                     final_code=execution_report.generated_code,
+                    error_message=None,
                 )
 
-            # 9. Stop if no more attempts are allowed.
+            # 11. Stop if no attempts remain.
             if attempt_number >= max_attempts:
                 break
 
-            # 10. Stop if the cumulative execution budget is exhausted.
-            if cumulative_execution_s >= self.resource_policy.max_cumulative_execution_s:
-                break
-
-            # 11. Build feedback from the failed attempt.
+            # 12. Build feedback for the next attempt.
             feedback = self.retry_feedback_builder.build(
                 report=execution_report,
                 attempt_number=attempt_number,
             )
-
             retry_feedback.append(feedback)
 
-        # 12. Return the final failure result.
+        # 13. Return the final failure result.
         last_attempt = attempts[-1]
 
         return RunResult(
@@ -135,6 +134,8 @@ class CodingAgent:
             status=RunStatus.FAILED,
             attempts=tuple(attempts),
             final_code=last_attempt.generated_code,
-            error_message=last_attempt.failure_message
-            or "Execution failed after all permitted attempts.",
+            error_message=(
+                last_attempt.failure_message
+                or "Execution failed after all permitted attempts."
+            ),
         )
