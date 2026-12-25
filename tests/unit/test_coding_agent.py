@@ -253,3 +253,138 @@ def test_stops_when_cumulative_execution_budget_is_exhausted(
 
     # Feedback from the first failure was generated.
     assert feedback_builder.build.call_count == 1
+
+
+def test_global_attempt_limit_overrides_profile_limit(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, _, _, planner, controller, feedback_builder = coding_agent
+
+    # STANDARD profile allows 4, but global policy allows only 2.
+    agent.resource_policy.max_attempts = 2
+    planner.prepare.return_value = planning_result
+
+    controller.execute.return_value = ExecutionReport(
+        plan_summary="Authentication implementation",
+        status=RunStatus.FAILED,
+        error_message="Tests failed",
+        execution_duration_s=1.0,
+    )
+
+    feedback_builder.build.side_effect = [
+        RetryFeedback(attempt_number=1),
+    ]
+
+    result = agent.run("Implement user authentication", Path("project"))
+
+    assert result.status == RunStatus.FAILED
+    assert len(result.attempts) == 2
+    assert controller.execute.call_count == 2
+    assert planner.prepare.call_count == 2
+    assert feedback_builder.build.call_count == 1
+
+
+def test_profile_attempt_limit_overrides_global_limit(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, task_analyzer, _, planner, controller, feedback_builder = coding_agent
+
+    # Change the task complexity to SIMPLE.
+    # SIMPLE profile allows 3, while global policy allows 5.
+    task_analyzer.analyze.return_value = TaskSpec(
+        task="Implement user authentication",
+        complexity=Complexity.SIMPLE,
+    )
+    agent.resource_policy.max_attempts = 5
+
+    planner.prepare.return_value = planning_result
+
+    controller.execute.return_value = ExecutionReport(
+        plan_summary="Authentication implementation",
+        status=RunStatus.FAILED,
+        error_message="Tests failed",
+        execution_duration_s=1.0,
+    )
+
+    feedback_builder.build.side_effect = [
+        RetryFeedback(attempt_number=1),
+        RetryFeedback(attempt_number=2),
+    ]
+
+    result = agent.run("Implement user authentication", Path("project"))
+
+    assert result.status == RunStatus.FAILED
+    assert len(result.attempts) == 3
+    assert controller.execute.call_count == 3
+    assert planner.prepare.call_count == 3
+    assert feedback_builder.build.call_count == 2
+
+
+
+def test_retry_feedback_is_preserved_in_order(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, _, _, planner, controller, feedback_builder = coding_agent
+
+    planner.prepare.return_value = planning_result
+
+    failed_reports = [
+        ExecutionReport(
+            plan_summary="Authentication implementation",
+            status=RunStatus.FAILED,
+            error_message=f"Attempt {number} failed",
+            execution_duration_s=1.0,
+        )
+        for number in range(1, 5)
+    ]
+
+    controller.execute.side_effect = failed_reports
+
+    feedback_items = [
+        RetryFeedback(
+            attempt_number=1,
+            failure_message="Missing login validation",
+        ),
+        RetryFeedback(
+            attempt_number=2,
+            failure_message="Incorrect password handling",
+        ),
+        RetryFeedback(
+            attempt_number=3,
+            failure_message="Session creation failed",
+        ),
+        RetryFeedback(
+            attempt_number=4,
+            failure_message="Docker sandbox creation failed"
+        )
+    ]
+
+    feedback_builder.build.side_effect = feedback_items
+
+    result = agent.run("Implement user authentication", Path("project"))
+
+    assert result.status == RunStatus.FAILED
+    assert len(result.attempts) == 4
+
+    assert planner.prepare.call_count == 4
+
+    planning_calls = planner.prepare.call_args_list
+
+    assert planning_calls[0].kwargs["retry_feedback"] == ()
+    assert planning_calls[1].kwargs["retry_feedback"] == (
+        feedback_items[0],
+    )
+    assert planning_calls[2].kwargs["retry_feedback"] == (
+        feedback_items[0],
+        feedback_items[1],
+    )
+    assert planning_calls[3].kwargs["retry_feedback"] == (
+    feedback_items[0],
+    feedback_items[1],
+    feedback_items[2],
+    )
+
+    assert feedback_builder.build.call_count == 3
