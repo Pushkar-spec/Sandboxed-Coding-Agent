@@ -55,3 +55,23 @@ def test_create_repository_discovery_uses_shared_dependencies() -> None:
     assert discovery.limits.max_scanned_files == settings.discovery_max_scanned_files
     assert discovery.limits.max_file_size_bytes == (settings.discovery_max_file_size_bytes)
     assert discovery.limits.max_selected_files == (settings.discovery_max_selected_files)
+
+
+def test_create_test_execution_pipeline_uses_shared_dependencies() -> None:
+    settings = Settings(_env_file=None)
+    infrastructure = bootstrap.create_shared_infrastructure(settings)
+
+    pipeline = bootstrap.create_test_execution_pipeline(infrastructure)
+
+    assert pipeline.test_generator.llm is infrastructure.llm
+
+    assert isinstance(
+        pipeline.test_harness_validator,
+        bootstrap.TestHarnessValidator,
+    )
+
+    assert pipeline.test_suite_runner.sandbox is infrastructure.sandbox
+
+    assert (pipeline.test_suite_runner.workspace_manager is infrastructure.workspace_manager)
+
+    assert (pipeline.test_suite_runner.resource_policy is infrastructure.resource_policy)

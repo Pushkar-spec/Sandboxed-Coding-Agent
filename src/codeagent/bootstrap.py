@@ -9,6 +9,14 @@ from codeagent.application.repository_discovery.discovery import RepositoryDisco
 from codeagent.application.repository_discovery.sensitive_file_filter import (
     SensitiveFileFilter,
 )
+from codeagent.application.test_suite_runner import TestSuiteRunner
+from codeagent.application.testing.test_execution_pipeline import (
+    TestExecutionPipeline,
+)
+from codeagent.application.testing.test_generator import TestGenerator
+from codeagent.application.testing.test_harness_validator import (
+    TestHarnessValidator,
+)
 from codeagent.config import Settings
 from codeagent.domain.ports import LLM
 from codeagent.llm.llm_factory import create_llm
@@ -63,4 +71,28 @@ def create_repository_discovery(
     return RepositoryDiscovery(
         limits=settings.discovery_limits(),
         sensitive_file_filter=infrastructure.sensitive_file_filter,
+    )
+
+
+def create_test_execution_pipeline(
+    infrastructure: SharedInfrastructure,
+) -> TestExecutionPipeline:
+    """Construct the test generation, validation and execution pipeline."""
+
+    test_generator = TestGenerator(
+        llm=infrastructure.llm,
+    )
+
+    test_harness_validator = TestHarnessValidator()
+
+    test_suite_runner = TestSuiteRunner(
+        sandbox=infrastructure.sandbox,
+        workspace_manager=infrastructure.workspace_manager,
+        resource_policy=infrastructure.resource_policy,
+    )
+
+    return TestExecutionPipeline(
+        test_generator=test_generator,
+        test_harness_validator=test_harness_validator,
+        test_suite_runner=test_suite_runner,
     )
