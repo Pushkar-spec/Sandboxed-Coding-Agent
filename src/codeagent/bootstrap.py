@@ -5,6 +5,7 @@ from codeagent.application.execution.runtime_monitor import RuntimeMonitor
 from codeagent.application.execution.workspace_manager import (
     ExecutionWorkspaceManager,
 )
+from codeagent.application.repository_discovery.discovery import RepositoryDiscovery
 from codeagent.application.repository_discovery.sensitive_file_filter import (
     SensitiveFileFilter,
 )
@@ -50,4 +51,16 @@ def create_shared_infrastructure(
         resource_policy=resource_policy,
         workspace_manager=workspace_manager,
         runtime_monitor=runtime_monitor,
+    )
+
+
+def create_repository_discovery(
+    settings: Settings,
+    infrastructure: SharedInfrastructure,
+) -> RepositoryDiscovery:
+    """Construct repository discovery using application configuration."""
+
+    return RepositoryDiscovery(
+        limits=settings.discovery_limits(),
+        sensitive_file_filter=infrastructure.sensitive_file_filter,
     )

@@ -39,3 +39,19 @@ def test_shared_infrastructure_creates_policy_and_monitor() -> None:
     assert infrastructure.resource_policy.max_attempts == 4
     assert infrastructure.runtime_monitor is not None
     assert infrastructure.workspace_manager is not None
+
+
+def test_create_repository_discovery_uses_shared_dependencies() -> None:
+    settings = Settings(_env_file=None)
+    infrastructure = bootstrap.create_shared_infrastructure(settings)
+
+    discovery = bootstrap.create_repository_discovery(
+        settings=settings,
+        infrastructure=infrastructure,
+    )
+
+    assert discovery.sensitive_file_filter is infrastructure.sensitive_file_filter
+
+    assert discovery.limits.max_scanned_files == settings.discovery_max_scanned_files
+    assert discovery.limits.max_file_size_bytes == (settings.discovery_max_file_size_bytes)
+    assert discovery.limits.max_selected_files == (settings.discovery_max_selected_files)
