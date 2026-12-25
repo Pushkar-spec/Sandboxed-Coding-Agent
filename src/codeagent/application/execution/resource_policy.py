@@ -157,8 +157,6 @@ class ResourcePolicy:
                 f"({self.max_attempts})."
             )
 
-    
-    
     def validate_cumulative_time(
         self,
         elapsed_s: float,
@@ -167,14 +165,10 @@ class ResourcePolicy:
         """Ensure the next execution fits within the cumulative time budget."""
 
         if elapsed_s < 0:
-            raise ResourcePolicyError(
-                "Elapsed execution time cannot be negative."
-            )
+            raise ResourcePolicyError("Elapsed execution time cannot be negative.")
 
         if next_timeout_s < 0:
-            raise ResourcePolicyError(
-                "Next execution timeout cannot be negative."
-            )
+            raise ResourcePolicyError("Next execution timeout cannot be negative.")
 
         projected_total = elapsed_s + next_timeout_s
 

@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 from codeagent.application.execution.execution_controller import (
@@ -135,7 +134,6 @@ class CodingAgent:
             attempts=tuple(attempts),
             final_code=last_attempt.generated_code,
             error_message=(
-                last_attempt.failure_message
-                or "Execution failed after all permitted attempts."
+                last_attempt.failure_message or "Execution failed after all permitted attempts."
             ),
         )

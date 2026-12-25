@@ -224,9 +224,7 @@ def test_stops_when_cumulative_execution_budget_is_exhausted(
     # Each attempt is allowed a maximum of 5 seconds.
     bounded_planning_result = planning_result.model_copy(
         update={
-            "sandbox_config": planning_result.sandbox_config.model_copy(
-                update={"timeout_s": 5}
-            )
+            "sandbox_config": planning_result.sandbox_config.model_copy(update={"timeout_s": 5})
         }
     )
 
@@ -322,7 +320,6 @@ def test_profile_attempt_limit_overrides_global_limit(
     assert feedback_builder.build.call_count == 2
 
 
-
 def test_retry_feedback_is_preserved_in_order(
     coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
     planning_result: PlanningResult,
@@ -356,10 +353,7 @@ def test_retry_feedback_is_preserved_in_order(
             attempt_number=3,
             failure_message="Session creation failed",
         ),
-        RetryFeedback(
-            attempt_number=4,
-            failure_message="Docker sandbox creation failed"
-        )
+        RetryFeedback(attempt_number=4, failure_message="Docker sandbox creation failed"),
     ]
 
     feedback_builder.build.side_effect = feedback_items
@@ -374,17 +368,15 @@ def test_retry_feedback_is_preserved_in_order(
     planning_calls = planner.prepare.call_args_list
 
     assert planning_calls[0].kwargs["retry_feedback"] == ()
-    assert planning_calls[1].kwargs["retry_feedback"] == (
-        feedback_items[0],
-    )
+    assert planning_calls[1].kwargs["retry_feedback"] == (feedback_items[0],)
     assert planning_calls[2].kwargs["retry_feedback"] == (
         feedback_items[0],
         feedback_items[1],
     )
     assert planning_calls[3].kwargs["retry_feedback"] == (
-    feedback_items[0],
-    feedback_items[1],
-    feedback_items[2],
+        feedback_items[0],
+        feedback_items[1],
+        feedback_items[2],
     )
 
     assert feedback_builder.build.call_count == 3
