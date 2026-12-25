@@ -7,7 +7,6 @@ from typer.testing import CliRunner
 from codeagent import app
 from codeagent.domain.model import RunStatus
 
-
 runner = CliRunner()
 
 
@@ -15,7 +14,7 @@ def test_cli_help() -> None:
     result = runner.invoke(app, ["--help"])
 
     assert result.exit_code == 0
-    assert "sandboxed AI coding agent" in result.stdout.lower()
+    assert "sandboxed ai coding agent" in result.stdout.lower()
 
 
 def test_cli_run_invokes_agent(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -50,7 +49,7 @@ def test_cli_run_invokes_agent(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(call_kwargs["repository_root"], Path)
 
 
-def test_cli_returns_error_when_agent_fails(monkeypatch) -> None:
+def test_cli_returns_error_when_agent_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_agent = Mock()
     fake_agent.run.return_value = Mock(
         status=RunStatus.FAILED,

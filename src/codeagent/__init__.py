@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -12,22 +13,31 @@ app = typer.Typer(
 )
 
 
+@app.callback()
+def app_callback() -> None:
+    """A sandboxed AI coding agent."""
+
+
 @app.command()
 def run(
-    task: str = typer.Option(
-        ...,
-        "--task",
-        help="Coding task for the agent.",
-    ),
-    repository: Path = typer.Option(
-        Path("."),
-        "--repository",
-        help="Path to the target repository.",
-        exists=True,
-        file_okay=False,
-        dir_okay=True,
-        resolve_path=True,
-    ),
+    task: Annotated[
+        str,
+        typer.Option(
+            "--task",
+            help="Coding task for the agent.",
+        ),
+    ],
+    repository: Annotated[
+        Path,
+        typer.Option(
+            "--repository",
+            help="Path to the target repository.",
+            exists=True,
+            file_okay=False,
+            dir_okay=True,
+            resolve_path=True,
+        ),
+    ] = Path("."),
 ) -> None:
     """Run the coding agent on a repository."""
 
