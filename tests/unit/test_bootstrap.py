@@ -100,3 +100,39 @@ def test_create_execution_controller_uses_shared_dependencies() -> None:
     assert controller.sensitive_file_filter is infrastructure.sensitive_file_filter
 
     assert controller.content_reader.max_file_size_bytes == (settings.discovery_max_file_size_bytes)
+
+
+def test_create_planning_pipeline_uses_shared_dependencies() -> None:
+    settings = Settings(_env_file=None)
+    infrastructure = bootstrap.create_shared_infrastructure(settings)
+
+    pipeline = bootstrap.create_planning_pipeline(infrastructure)
+
+    assert pipeline.execution_planner.llm is infrastructure.llm
+
+    assert pipeline.plan_validator.sensitive_file_filter is infrastructure.sensitive_file_filter
+
+    assert pipeline.resource_policy is infrastructure.resource_policy
+
+
+def test_create_coding_agent_wires_all_dependencies() -> None:
+    settings = Settings(_env_file=None)
+
+    agent = bootstrap.create_coding_agent(settings)
+
+    assert agent.task_analyzer.llm is agent.execution_controller.code_generator.llm
+
+    assert agent.task_analyzer.llm is agent.planning_pipeline.execution_planner.llm
+
+    assert (
+        agent.task_analyzer.llm
+        is agent.execution_controller.test_execution_pipeline.test_generator.llm
+    )
+
+    assert agent.resource_policy is agent.planning_pipeline.resource_policy
+
+    assert agent.resource_policy is agent.execution_controller.resource_policy
+
+    assert agent.repository_discovery is not None
+    assert agent.execution_controller is not None
+    assert agent.retry_feedback_builder is not None

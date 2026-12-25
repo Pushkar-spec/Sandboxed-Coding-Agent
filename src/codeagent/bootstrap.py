@@ -1,10 +1,19 @@
 from dataclasses import dataclass
 
 from codeagent.application.code_generator import CodeGenerator
+from codeagent.application.coding_agent import CodingAgent
 from codeagent.application.execution.execution_controller import (
     ExecutionController,
 )
+from codeagent.application.execution.execution_planner import (
+    ExecutionPlanner,
+)
+from codeagent.application.execution.plan_validator import PlanValidator
+from codeagent.application.execution.planning_pipeline import PlanningPipeline
 from codeagent.application.execution.resource_policy import ResourcePolicy
+from codeagent.application.execution.retry_feedback_builder import (
+    RetryFeedbackBuilder,
+)
 from codeagent.application.execution.runtime_monitor import RuntimeMonitor
 from codeagent.application.execution.workspace_manager import (
     ExecutionWorkspaceManager,
@@ -16,6 +25,7 @@ from codeagent.application.repository_discovery.discovery import RepositoryDisco
 from codeagent.application.repository_discovery.sensitive_file_filter import (
     SensitiveFileFilter,
 )
+from codeagent.application.task_analyzer import TaskAnalyzer
 from codeagent.application.test_suite_runner import TestSuiteRunner
 from codeagent.application.testing.test_execution_pipeline import (
     TestExecutionPipeline,
@@ -140,4 +150,59 @@ def create_execution_controller(
         sensitive_file_filter=infrastructure.sensitive_file_filter,
         resource_policy=infrastructure.resource_policy,
         workspace_manager=infrastructure.workspace_manager,
+    )
+
+
+def create_planning_pipeline(
+    infrastructure: SharedInfrastructure,
+) -> PlanningPipeline:
+    """Construct the planning pipeline."""
+
+    execution_planner = ExecutionPlanner(
+        llm=infrastructure.llm,
+    )
+
+    plan_validator = PlanValidator(
+        sensitive_file_filter=infrastructure.sensitive_file_filter,
+    )
+
+    return PlanningPipeline(
+        execution_planner=execution_planner,
+        plan_validator=plan_validator,
+        resource_policy=infrastructure.resource_policy,
+    )
+
+
+def create_coding_agent(settings: Settings) -> CodingAgent:
+    """Construct the fully configured coding agent."""
+
+    infrastructure = create_shared_infrastructure(settings)
+
+    task_analyzer = TaskAnalyzer(
+        llm=infrastructure.llm,
+    )
+
+    repository_discovery = create_repository_discovery(
+        settings=settings,
+        infrastructure=infrastructure,
+    )
+
+    planning_pipeline = create_planning_pipeline(
+        infrastructure=infrastructure,
+    )
+
+    execution_controller = create_execution_controller(
+        settings=settings,
+        infrastructure=infrastructure,
+    )
+
+    retry_feedback_builder = RetryFeedbackBuilder()
+
+    return CodingAgent(
+        task_analyzer=task_analyzer,
+        repository_discovery=repository_discovery,
+        planning_pipeline=planning_pipeline,
+        execution_controller=execution_controller,
+        retry_feedback_builder=retry_feedback_builder,
+        resource_policy=infrastructure.resource_policy,
     )
