@@ -72,6 +72,31 @@ def test_create_test_execution_pipeline_uses_shared_dependencies() -> None:
 
     assert pipeline.test_suite_runner.sandbox is infrastructure.sandbox
 
-    assert (pipeline.test_suite_runner.workspace_manager is infrastructure.workspace_manager)
+    assert pipeline.test_suite_runner.workspace_manager is infrastructure.workspace_manager
 
-    assert (pipeline.test_suite_runner.resource_policy is infrastructure.resource_policy)
+    assert pipeline.test_suite_runner.resource_policy is infrastructure.resource_policy
+
+
+def test_create_execution_controller_uses_shared_dependencies() -> None:
+    settings = Settings(_env_file=None)
+    infrastructure = bootstrap.create_shared_infrastructure(settings)
+
+    controller = bootstrap.create_execution_controller(
+        settings=settings,
+        infrastructure=infrastructure,
+    )
+
+    assert controller.code_generator.llm is infrastructure.llm
+    assert controller.sandbox is infrastructure.sandbox
+    assert controller.runtime_monitor is infrastructure.runtime_monitor
+
+    assert controller.test_execution_pipeline.test_generator.llm is (infrastructure.llm)
+
+    assert controller.test_execution_pipeline.test_suite_runner.sandbox is (infrastructure.sandbox)
+
+    assert controller.resource_policy is infrastructure.resource_policy
+    assert controller.workspace_manager is infrastructure.workspace_manager
+
+    assert controller.sensitive_file_filter is infrastructure.sensitive_file_filter
+
+    assert controller.content_reader.max_file_size_bytes == (settings.discovery_max_file_size_bytes)

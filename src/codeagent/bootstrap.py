@@ -1,9 +1,16 @@
 from dataclasses import dataclass
 
+from codeagent.application.code_generator import CodeGenerator
+from codeagent.application.execution.execution_controller import (
+    ExecutionController,
+)
 from codeagent.application.execution.resource_policy import ResourcePolicy
 from codeagent.application.execution.runtime_monitor import RuntimeMonitor
 from codeagent.application.execution.workspace_manager import (
     ExecutionWorkspaceManager,
+)
+from codeagent.application.repository_discovery.content_reader import (
+    FileContentReader,
 )
 from codeagent.application.repository_discovery.discovery import RepositoryDiscovery
 from codeagent.application.repository_discovery.sensitive_file_filter import (
@@ -19,6 +26,8 @@ from codeagent.application.testing.test_harness_validator import (
 )
 from codeagent.config import Settings
 from codeagent.domain.ports import LLM
+from codeagent.evaluation.evaluator import Evaluator
+from codeagent.evaluation.test_report_parser import TestReportParser
 from codeagent.llm.llm_factory import create_llm
 from codeagent.sandbox.docker_sandbox import DockerSandbox
 
@@ -95,4 +104,40 @@ def create_test_execution_pipeline(
         test_generator=test_generator,
         test_harness_validator=test_harness_validator,
         test_suite_runner=test_suite_runner,
+    )
+
+
+def create_execution_controller(
+    settings: Settings,
+    infrastructure: SharedInfrastructure,
+) -> ExecutionController:
+    """Construct the execution controller and its dependencies."""
+
+    test_execution_pipeline = create_test_execution_pipeline(infrastructure)
+
+    code_generator = CodeGenerator(
+        llm=infrastructure.llm,
+    )
+
+    content_reader = FileContentReader(
+        max_file_size_bytes=settings.discovery_max_file_size_bytes,
+        max_files_to_read=settings.discovery_max_selected_files,
+        max_total_content_bytes=settings.discovery_max_total_content_bytes,
+        limit_policy=settings.discovery_limit_policy,
+    )
+
+    test_report_parser = TestReportParser()
+    evaluator = Evaluator()
+
+    return ExecutionController(
+        code_generator=code_generator,
+        sandbox=infrastructure.sandbox,
+        runtime_monitor=infrastructure.runtime_monitor,
+        test_execution_pipeline=test_execution_pipeline,
+        test_report_parser=test_report_parser,
+        evaluator=evaluator,
+        content_reader=content_reader,
+        sensitive_file_filter=infrastructure.sensitive_file_filter,
+        resource_policy=infrastructure.resource_policy,
+        workspace_manager=infrastructure.workspace_manager,
     )
