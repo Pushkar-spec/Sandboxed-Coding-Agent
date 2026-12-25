@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     )
 
     llm_provider: Literal["ollama", "gemini"] = "ollama"
+    gemini_fallback_enabled: bool = False
 
     ollama_model: str = "qwen2.5:7b"
     ollama_host: str = "http://localhost:11434"
