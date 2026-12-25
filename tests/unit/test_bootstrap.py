@@ -1,0 +1,41 @@
+from unittest.mock import Mock
+
+import pytest
+
+from codeagent import bootstrap
+from codeagent.config import Settings
+
+
+def test_create_shared_infrastructure(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_llm = Mock()
+    fake_sandbox = Mock()
+
+    llm_factory = Mock(return_value=fake_llm)
+    sandbox_factory = Mock(return_value=fake_sandbox)
+
+    monkeypatch.setattr(bootstrap, "create_llm", llm_factory)
+    monkeypatch.setattr(bootstrap, "DockerSandbox", sandbox_factory)
+
+    settings = Settings(_env_file=None)
+
+    infrastructure = bootstrap.create_shared_infrastructure(settings)
+
+    assert infrastructure.llm is fake_llm
+    assert infrastructure.sandbox is fake_sandbox
+
+    assert infrastructure.workspace_manager.sensitive_file_filter is (
+        infrastructure.sensitive_file_filter
+    )
+
+    llm_factory.assert_called_once_with(settings)
+    sandbox_factory.assert_called_once_with()
+
+
+def test_shared_infrastructure_creates_policy_and_monitor() -> None:
+    settings = Settings(_env_file=None)
+
+    infrastructure = bootstrap.create_shared_infrastructure(settings)
+
+    assert infrastructure.resource_policy.max_attempts == 4
+    assert infrastructure.runtime_monitor is not None
+    assert infrastructure.workspace_manager is not None

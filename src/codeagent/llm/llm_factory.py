@@ -1,4 +1,3 @@
-
 from codeagent.config import Settings
 from codeagent.domain.ports import LLM
 from codeagent.llm.errors import LLMConfigurationError
@@ -12,9 +11,7 @@ def create_llm(settings: Settings) -> LLM:
 
     if settings.llm_provider == "gemini":
         if not settings.gemini_api_key:
-            raise LLMConfigurationError(
-                "Gemini API key is required when Gemini is selected."
-            )
+            raise LLMConfigurationError("Gemini API key is required when Gemini is selected.")
 
         return GeminiLLM(
             model=settings.gemini_model,
@@ -30,9 +27,7 @@ def create_llm(settings: Settings) -> LLM:
         return ollama
 
     if not settings.gemini_api_key:
-        raise LLMConfigurationError(
-            "Gemini API key is required when Gemini fallback is enabled."
-        )
+        raise LLMConfigurationError("Gemini API key is required when Gemini fallback is enabled.")
 
     gemini = GeminiLLM(
         model=settings.gemini_model,

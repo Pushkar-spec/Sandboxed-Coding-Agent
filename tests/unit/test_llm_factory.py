@@ -8,7 +8,6 @@ from codeagent.llm.errors import LLMConfigurationError
 from codeagent.llm.fallback_llm import FallbackLLM
 
 
-
 def test_factory_creates_primary_and_fallback_providers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
