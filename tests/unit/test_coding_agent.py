@@ -211,16 +211,28 @@ def test_all_attempts_fail(
     assert controller.execute.call_count == 4
     assert feedback_builder.build.call_count == 3
 
+
 def test_stops_when_cumulative_execution_budget_is_exhausted(
     coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
     planning_result: PlanningResult,
 ) -> None:
     agent, _, _, planner, controller, feedback_builder = coding_agent
 
-    agent.resource_policy.max_cumulative_execution_s = 5.0
+    # Total permitted execution time.
+    agent.resource_policy.max_cumulative_execution_s = 9.0
 
-    planner.prepare.return_value = planning_result
+    # Each attempt is allowed a maximum of 5 seconds.
+    bounded_planning_result = planning_result.model_copy(
+        update={
+            "sandbox_config": planning_result.sandbox_config.model_copy(
+                update={"timeout_s": 5}
+            )
+        }
+    )
 
+    planner.prepare.return_value = bounded_planning_result
+
+    # First attempt consumes the entire 5 seconds.
     controller.execute.return_value = ExecutionReport(
         plan_summary="Authentication implementation",
         status=RunStatus.FAILED,
@@ -229,11 +241,15 @@ def test_stops_when_cumulative_execution_budget_is_exhausted(
         execution_duration_s=5.0,
     )
 
-    try:
-        result = agent.run("Implement user authentication", Path("project"))
-        print("Result:", result)
-    except ResourcePolicyError as exc:
-        print("Resource policy exception:", exc)
+    # The second attempt would exceed the remaining budget.
+    with pytest.raises(ResourcePolicyError):
+        agent.run("Implement user authentication", Path("project"))
 
-    print("Execution calls:", controller.execute.call_count)
-    print("Planning calls:", planner.prepare.call_count)
+    # First attempt executed; second was rejected before execution.
+    assert controller.execute.call_count == 1
+
+    # Planning happens again before the second budget check.
+    assert planner.prepare.call_count == 2
+
+    # Feedback from the first failure was generated.
+    assert feedback_builder.build.call_count == 1

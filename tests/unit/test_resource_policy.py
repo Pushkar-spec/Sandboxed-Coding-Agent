@@ -188,7 +188,9 @@ def test_enforces_attempt_and_cumulative_time_limits() -> None:
         policy.validate_attempt(4)
 
     policy.validate_cumulative_time(45.0, next_timeout_s=30)
-    with pytest.raises(ResourcePolicyError, match="Cumulative execution time"):
+
+    with pytest.raises(ResourcePolicyError, match="Projected cumulative execution time"):
         policy.validate_cumulative_time(95.0)
-    with pytest.raises(ResourcePolicyError, match="exhausted"):
+
+    with pytest.raises(ResourcePolicyError, match="Projected cumulative execution time"):
         policy.validate_cumulative_time(90.0, next_timeout_s=10)
