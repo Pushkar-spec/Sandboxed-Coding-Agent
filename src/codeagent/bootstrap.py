@@ -38,7 +38,7 @@ from codeagent.config import Settings
 from codeagent.domain.ports import LLM
 from codeagent.evaluation.evaluator import Evaluator
 from codeagent.evaluation.test_report_parser import TestReportParser
-from codeagent.llm.llm_factory import create_llm
+from codeagent.llm.llm_factory import create_llm, create_testing_llm
 from codeagent.sandbox.docker_sandbox import DockerSandbox
 
 
@@ -47,6 +47,7 @@ class SharedInfrastructure:
     """Shared infrastructure dependencies used by the application."""
 
     llm: LLM
+    testing_llm: LLM
     sandbox: DockerSandbox
     sensitive_file_filter: SensitiveFileFilter
     resource_policy: ResourcePolicy
@@ -60,6 +61,7 @@ def create_shared_infrastructure(
     """Construct shared infrastructure dependencies."""
 
     llm = create_llm(settings)
+    testing_llm = create_testing_llm(settings)
     sandbox = DockerSandbox()
 
     sensitive_file_filter = SensitiveFileFilter()
@@ -73,6 +75,7 @@ def create_shared_infrastructure(
 
     return SharedInfrastructure(
         llm=llm,
+        testing_llm=testing_llm,
         sandbox=sandbox,
         sensitive_file_filter=sensitive_file_filter,
         resource_policy=resource_policy,
@@ -99,7 +102,7 @@ def create_test_execution_pipeline(
     """Construct the test generation, validation and execution pipeline."""
 
     test_generator = TestGenerator(
-        llm=infrastructure.llm,
+        llm=infrastructure.testing_llm,
     )
 
     test_harness_validator = TestHarnessValidator()

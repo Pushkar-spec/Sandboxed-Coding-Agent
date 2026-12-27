@@ -38,3 +38,11 @@ def create_llm(settings: Settings) -> LLM:
         primary=ollama,
         fallback=gemini,
     )
+
+def create_testing_llm(settings: Settings) -> LLM:
+    """Create the dedicated LLM for test generation."""
+
+    return OllamaLLM(
+        model=settings.testing_ollama_model,
+        host=settings.ollama_host,
+    )

@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     gemini_fallback_enabled: bool = False
 
     ollama_model: str = "qwen2.5:7b"
+    testing_ollama_model: str = "qwen2.5-coder:3b"
     ollama_host: str = "http://localhost:11434"
 
     gemini_model: str = "gemini-3.8-flash"

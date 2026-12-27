@@ -9,11 +9,14 @@ from codeagent.config import Settings
 def test_create_shared_infrastructure(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_llm = Mock()
     fake_sandbox = Mock()
+    fake_testing_llm = Mock()
 
     llm_factory = Mock(return_value=fake_llm)
     sandbox_factory = Mock(return_value=fake_sandbox)
+    testing_llm_factory = Mock(return_value=fake_testing_llm)
 
     monkeypatch.setattr(bootstrap, "create_llm", llm_factory)
+    monkeypatch.setattr(bootstrap, "create_testing_llm", testing_llm_factory)
     monkeypatch.setattr(bootstrap, "DockerSandbox", sandbox_factory)
 
     settings = Settings(_env_file=None)
@@ -22,6 +25,7 @@ def test_create_shared_infrastructure(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert infrastructure.llm is fake_llm
     assert infrastructure.sandbox is fake_sandbox
+    assert infrastructure.testing_llm is not infrastructure.llm
 
     assert infrastructure.workspace_manager.sensitive_file_filter is (
         infrastructure.sensitive_file_filter
@@ -29,6 +33,9 @@ def test_create_shared_infrastructure(monkeypatch: pytest.MonkeyPatch) -> None:
 
     llm_factory.assert_called_once_with(settings)
     sandbox_factory.assert_called_once_with()
+
+    assert infrastructure.testing_llm is testing_llm_factory.return_value
+    testing_llm_factory.assert_called_once_with(settings)
 
 
 def test_shared_infrastructure_creates_policy_and_monitor() -> None:
@@ -63,7 +70,7 @@ def test_create_test_execution_pipeline_uses_shared_dependencies() -> None:
 
     pipeline = bootstrap.create_test_execution_pipeline(infrastructure)
 
-    assert pipeline.test_generator.llm is infrastructure.llm
+    assert pipeline.test_generator.llm is infrastructure.testing_llm
 
     assert isinstance(
         pipeline.test_harness_validator,
@@ -90,7 +97,7 @@ def test_create_execution_controller_uses_shared_dependencies() -> None:
     assert controller.sandbox is infrastructure.sandbox
     assert controller.runtime_monitor is infrastructure.runtime_monitor
 
-    assert controller.test_execution_pipeline.test_generator.llm is (infrastructure.llm)
+    assert controller.test_execution_pipeline.test_generator.llm is (infrastructure.testing_llm)
 
     assert controller.test_execution_pipeline.test_suite_runner.sandbox is (infrastructure.sandbox)
 
@@ -126,7 +133,7 @@ def test_create_coding_agent_wires_all_dependencies() -> None:
 
     assert (
         agent.task_analyzer.llm
-        is agent.execution_controller.test_execution_pipeline.test_generator.llm
+        is not agent.execution_controller.test_execution_pipeline.test_generator.llm
     )
 
     assert agent.resource_policy is agent.planning_pipeline.resource_policy
