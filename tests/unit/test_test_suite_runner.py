@@ -69,6 +69,7 @@ def test_runner_stages_solution_and_tests_readonly_and_executes_runner() -> None
     )
 
     assert isinstance(result, TestExecutionResult)
+    assert result.generated_tests == test_harness
     assert fake_sandbox.received_read_only_files == {
         "solution.py": solution_code,
         "test_solution.py": test_harness,

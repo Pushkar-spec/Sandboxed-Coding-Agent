@@ -1,7 +1,13 @@
+from collections.abc import Callable
 from pathlib import Path
 
 from codeagent.application.execution.execution_controller import (
     ExecutionController,
+)
+from codeagent.application.execution.execution_planner import ExecutionPlanningError
+from codeagent.application.execution.plan_validator import (
+    PlanSecurityError,
+    PlanValidationError,
 )
 from codeagent.application.execution.planning_pipeline import (
     PlanningPipeline,
@@ -16,11 +22,13 @@ from codeagent.application.repository_discovery.discovery import (
 from codeagent.application.task_analyzer import TaskAnalyzer
 from codeagent.domain.model import (
     AttemptRecord,
+    FailureKind,
     RetryFeedback,
     RunResult,
     RunStatus,
 )
 from codeagent.domain.profiles import PROFILES
+from codeagent.llm.errors import LLMConfigurationError, LLMRequestError
 
 
 class CodingAgent:
@@ -42,7 +50,13 @@ class CodingAgent:
         self.retry_feedback_builder = retry_feedback_builder
         self.resource_policy = resource_policy
 
-    def run(self, task: str, repository_root: Path) -> RunResult:
+    def run(
+        self,
+        task: str,
+        repository_root: Path,
+        *,
+        on_attempt_complete: Callable[[AttemptRecord], None] | None = None,
+    ) -> RunResult:
         """Execute a coding task with bounded retries."""
 
         # 1. Understand the user's task.
@@ -71,11 +85,35 @@ class CodingAgent:
             self.resource_policy.validate_attempt(attempt_number)
 
             # 5. Generate and validate the execution plan.
-            planning_result = self.planning_pipeline.prepare(
-                task_spec=task_spec,
-                repository_context=repository_context,
-                retry_feedback=tuple(retry_feedback),
-            )
+            try:
+                planning_result = self.planning_pipeline.prepare(
+                    task_spec=task_spec,
+                    repository_context=repository_context,
+                    retry_feedback=tuple(retry_feedback),
+                )
+            except PlanSecurityError:
+                raise
+            except (ExecutionPlanningError, PlanValidationError) as exc:
+                attempt = AttemptRecord(
+                    attempt_number=attempt_number,
+                    failure_kind=FailureKind.GENERATION_ERROR,
+                    failure_message=str(exc),
+                )
+                attempts.append(attempt)
+                if on_attempt_complete is not None:
+                    on_attempt_complete(attempt)
+
+                if attempt_number >= max_attempts:
+                    break
+
+                retry_feedback.append(
+                    RetryFeedback(
+                        attempt_number=attempt_number,
+                        failure_kind=FailureKind.GENERATION_ERROR,
+                        failure_message=str(exc)[:1000],
+                    )
+                )
+                continue
 
             # 6. Check whether the execution budget is exhausted.
             self.resource_policy.validate_cumulative_time(
@@ -84,25 +122,36 @@ class CodingAgent:
             )
 
             # 7. Execute the plan.
-            execution_report = self.execution_controller.execute(
-                task_spec=task_spec,
-                planning_result=planning_result,
-                repository_context=repository_context,
-            )
+            try:
+                execution_report = self.execution_controller.execute(
+                    task_spec=task_spec,
+                    planning_result=planning_result,
+                    repository_context=repository_context,
+                    elapsed_execution_s=cumulative_execution_s,
+                )
+            except (LLMConfigurationError, LLMRequestError):
+                raise
 
             # 8. Update cumulative execution time.
             cumulative_execution_s += execution_report.execution_duration_s
 
-            # 9. Record the attempt.
+            # 9. Record the attempt with full diagnostics.
             attempt = AttemptRecord(
                 attempt_number=attempt_number,
                 generated_code=execution_report.generated_code,
+                generated_tests=execution_report.generated_tests,
+                solution_target_files=execution_report.solution_target_files,
                 sandbox_result=execution_report.sandbox_result,
                 evaluation=execution_report.evaluation_report,
+                evaluation_status=execution_report.evaluation_status,
+                test_report=execution_report.test_report,
+                step_results=execution_report.step_results,
                 failure_kind=execution_report.failure_kind,
                 failure_message=execution_report.error_message,
             )
             attempts.append(attempt)
+            if on_attempt_complete is not None:
+                on_attempt_complete(attempt)
 
             # 10. Return immediately if execution succeeds.
             if execution_report.status == RunStatus.SUCCEEDED:

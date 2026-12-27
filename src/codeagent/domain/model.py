@@ -174,10 +174,20 @@ class EvaluationStatus(StrEnum):
     NOT_REQUIRED = "not_required"
 
 
+class ExecutionStepType(StrEnum):
+    """Allowed operation types in an execution plan."""
+
+    INSPECT = "inspect"
+    GENERATE = "generate"
+    EXECUTE = "execute"
+    TEST = "test"
+
+
 class ExecutionStepResult(BaseModel):
     """Outcome of one execution-plan step."""
 
     step_id: str = Field(min_length=1, max_length=64)
+    step_type: ExecutionStepType | None = None
     status: ExecutionStepStatus = ExecutionStepStatus.PENDING
     output: str | None = None
     error_message: str | None = None
@@ -190,8 +200,13 @@ class AttemptRecord(BaseModel):
 
     attempt_number: int = Field(gt=0)
     generated_code: str | None = None
+    generated_tests: str | None = None
+    solution_target_files: tuple[str, ...] = ()
     sandbox_result: SandboxResult | None = None
     evaluation: EvaluationReport | None = None
+    evaluation_status: EvaluationStatus | None = None
+    test_report: "TestSuiteReport | None" = None
+    step_results: tuple[ExecutionStepResult, ...] = ()
     failure_kind: FailureKind | None = None
     failure_message: str | None = None
 
@@ -236,6 +251,8 @@ class ExecutionReport(BaseModel):
 
     # Attempt-level execution information
     generated_code: str | None = None
+    generated_tests: str | None = None
+    solution_target_files: tuple[str, ...] = ()
     sandbox_result: SandboxResult | None = None
     test_report: TestSuiteReport | None = None
     failure_kind: FailureKind | None = None
@@ -247,20 +264,12 @@ class TestExecutionResult(BaseModel):
 
     __test__ = False
     sandbox_result: SandboxResult
+    generated_tests: str | None = None
     raw_report: str | None = None
     expected_tests: tuple[str, ...] = ()
     expected_token: str | None = None
     duplicate_reports: bool = False
     report_error: str | None = None
-
-
-class ExecutionStepType(StrEnum):
-    """Allowed operation types in an execution plan."""
-
-    INSPECT = "inspect"
-    GENERATE = "generate"
-    EXECUTE = "execute"
-    TEST = "test"
 
 
 class ExecutionStep(BaseModel):

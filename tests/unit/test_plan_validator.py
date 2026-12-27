@@ -56,6 +56,20 @@ def create_plan(target_files: tuple[str, ...]) -> ExecutionPlan:
                 target_files=target_files,
                 depends_on=(),
             ),
+            ExecutionStep(
+                step_id="step_2",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Execute generated authentication code.",
+                target_files=(),
+                depends_on=("step_1",),
+            ),
+            ExecutionStep(
+                step_id="step_3",
+                step_type=ExecutionStepType.TEST,
+                description="Run tests against authentication code.",
+                target_files=(),
+                depends_on=("step_2",),
+            ),
         ),
     )
 
@@ -254,8 +268,253 @@ def test_validator_separates_inspect_readable_from_new_expected_artifacts(
                 description="Inspect new file.",
                 target_files=("src/login.py",),
             ),
+            ExecutionStep(
+                step_id="step_2",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate code.",
+                target_files=("src/login.py",),
+                depends_on=("step_1",),
+            ),
+            ExecutionStep(
+                step_id="step_3",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Execute code.",
+                depends_on=("step_2",),
+            ),
+            ExecutionStep(
+                step_id="step_4",
+                step_type=ExecutionStepType.TEST,
+                description="Test code.",
+                depends_on=("step_3",),
+            ),
         ),
     )
 
     with pytest.raises(PlanValidationError, match="unauthorized file"):
         validator.validate(inspect_new_artifact_plan, task_spec, context)
+
+
+def test_validator_accepts_inspect_generate_execute_test_plan(
+    validator: PlanValidator,
+    task_spec: TaskSpec,
+    repository_context: RepositoryContext,
+) -> None:
+    plan = ExecutionPlan(
+        plan_summary="Inspect, generate, execute, and test.",
+        steps=(
+            ExecutionStep(
+                step_id="inspect",
+                step_type=ExecutionStepType.INSPECT,
+                description="Inspect auth.",
+                target_files=("src/auth.py",),
+            ),
+            ExecutionStep(
+                step_id="generate",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate login.",
+                target_files=("src/login.py",),
+                depends_on=("inspect",),
+            ),
+            ExecutionStep(
+                step_id="execute",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Run code.",
+                depends_on=("generate",),
+            ),
+            ExecutionStep(
+                step_id="test",
+                step_type=ExecutionStepType.TEST,
+                description="Run tests.",
+                depends_on=("execute",),
+            ),
+        ),
+    )
+
+    assert validator.validate(plan, task_spec, repository_context) == plan
+
+
+def test_validator_rejects_missing_generate_execute_or_test(
+    validator: PlanValidator,
+    task_spec: TaskSpec,
+    repository_context: RepositoryContext,
+) -> None:
+    missing_generate = ExecutionPlan(
+        plan_summary="Missing generate.",
+        steps=(
+            ExecutionStep(
+                step_id="execute",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Execute.",
+            ),
+            ExecutionStep(
+                step_id="test",
+                step_type=ExecutionStepType.TEST,
+                description="Test.",
+                depends_on=("execute",),
+            ),
+        ),
+    )
+    with pytest.raises(PlanValidationError, match="GENERATE"):
+        validator.validate(missing_generate, task_spec, repository_context)
+
+    missing_execute = ExecutionPlan(
+        plan_summary="Missing execute.",
+        steps=(
+            ExecutionStep(
+                step_id="generate",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate.",
+                target_files=("src/auth.py",),
+            ),
+            ExecutionStep(
+                step_id="test",
+                step_type=ExecutionStepType.TEST,
+                description="Test.",
+                depends_on=("generate",),
+            ),
+        ),
+    )
+    with pytest.raises(PlanValidationError, match="EXECUTE"):
+        validator.validate(missing_execute, task_spec, repository_context)
+
+    missing_test = ExecutionPlan(
+        plan_summary="Missing test.",
+        steps=(
+            ExecutionStep(
+                step_id="generate",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate.",
+                target_files=("src/auth.py",),
+            ),
+            ExecutionStep(
+                step_id="execute",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Execute.",
+                depends_on=("generate",),
+            ),
+        ),
+    )
+    with pytest.raises(PlanValidationError, match="TEST"):
+        validator.validate(missing_test, task_spec, repository_context)
+
+
+def test_validator_rejects_missing_stage_dependencies_and_duplicates(
+    validator: PlanValidator,
+    task_spec: TaskSpec,
+    repository_context: RepositoryContext,
+) -> None:
+    execute_without_generate_dep = ExecutionPlan(
+        plan_summary="Execute does not depend on generate.",
+        steps=(
+            ExecutionStep(
+                step_id="generate",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate.",
+                target_files=("src/auth.py",),
+            ),
+            ExecutionStep(
+                step_id="execute",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Execute.",
+            ),
+            ExecutionStep(
+                step_id="test",
+                step_type=ExecutionStepType.TEST,
+                description="Test.",
+                depends_on=("execute",),
+            ),
+        ),
+    )
+    with pytest.raises(PlanValidationError, match="EXECUTE step .* must depend on GENERATE"):
+        validator.validate(execute_without_generate_dep, task_spec, repository_context)
+
+    test_without_execute_dep = ExecutionPlan(
+        plan_summary="Test does not depend on execute.",
+        steps=(
+            ExecutionStep(
+                step_id="generate",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate.",
+                target_files=("src/auth.py",),
+            ),
+            ExecutionStep(
+                step_id="execute",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Execute.",
+                depends_on=("generate",),
+            ),
+            ExecutionStep(
+                step_id="test",
+                step_type=ExecutionStepType.TEST,
+                description="Test.",
+                depends_on=("generate",),
+            ),
+        ),
+    )
+    with pytest.raises(PlanValidationError, match="TEST step .* must depend on EXECUTE"):
+        validator.validate(test_without_execute_dep, task_spec, repository_context)
+
+    duplicate_generate = ExecutionPlan(
+        plan_summary="Duplicate generate steps.",
+        steps=(
+            ExecutionStep(
+                step_id="gen_1",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate 1.",
+                target_files=("src/auth.py",),
+            ),
+            ExecutionStep(
+                step_id="gen_2",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate 2.",
+                target_files=("src/app.py",),
+                depends_on=("gen_1",),
+            ),
+            ExecutionStep(
+                step_id="execute",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Execute.",
+                depends_on=("gen_2",),
+            ),
+            ExecutionStep(
+                step_id="test",
+                step_type=ExecutionStepType.TEST,
+                description="Test.",
+                depends_on=("execute",),
+            ),
+        ),
+    )
+    with pytest.raises(PlanValidationError, match="exactly one GENERATE"):
+        validator.validate(duplicate_generate, task_spec, repository_context)
+
+    unconnected_inspect = ExecutionPlan(
+        plan_summary="Inspect not wired before generate.",
+        steps=(
+            ExecutionStep(
+                step_id="inspect",
+                step_type=ExecutionStepType.INSPECT,
+                description="Inspect auth.",
+                target_files=("src/auth.py",),
+            ),
+            ExecutionStep(
+                step_id="generate",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate login.",
+                target_files=("src/login.py",),
+            ),
+            ExecutionStep(
+                step_id="execute",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Execute.",
+                depends_on=("generate",),
+            ),
+            ExecutionStep(
+                step_id="test",
+                step_type=ExecutionStepType.TEST,
+                description="Test.",
+                depends_on=("execute",),
+            ),
+        ),
+    )
+    with pytest.raises(PlanValidationError, match="must depend on INSPECT"):
+        validator.validate(unconnected_inspect, task_spec, repository_context)

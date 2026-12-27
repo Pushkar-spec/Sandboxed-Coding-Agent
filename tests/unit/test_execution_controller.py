@@ -28,6 +28,8 @@ from codeagent.domain.model import (
     SandboxConfig,
     SandboxResult,
     TaskSpec,
+    TestExecutionResult,
+    TestFailure,
     TestSuiteReport,
 )
 from codeagent.llm.errors import LLMTransientError
@@ -578,3 +580,257 @@ def test_controller_classifies_provider_errors_and_propagates_bugs(
 
     assert observed_workdir is not None
     assert not observed_workdir.exists()
+
+
+def test_controller_rejects_empty_generated_code_and_blocks_downstream_steps(
+    setup_controller: dict[str, Any],
+) -> None:
+    data = setup_controller
+    data["code_generator"].generate.return_value = "   \n\t  "
+
+    report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+
+    assert report.status == RunStatus.FAILED
+    assert report.generated_code is None
+    assert [step.step_type for step in report.step_results] == [
+        ExecutionStepType.GENERATE,
+        ExecutionStepType.EXECUTE,
+        ExecutionStepType.TEST,
+    ]
+    assert [step.status for step in report.step_results] == [
+        ExecutionStepStatus.FAILED,
+        ExecutionStepStatus.BLOCKED,
+        ExecutionStepStatus.BLOCKED,
+    ]
+    assert report.step_results[0].failure_kind == FailureKind.GENERATION_ERROR
+    data["sandbox"].run.assert_not_called()
+    data["test_execution_pipeline"].run.assert_not_called()
+    data["evaluator"].evaluate.assert_not_called()
+
+
+def test_controller_failed_execution_blocks_test_and_missing_runtime_report_fails_test(
+    setup_controller: dict[str, Any],
+) -> None:
+    data = setup_controller
+    data["runtime_monitor"].monitor.return_value = RuntimeReport(
+        sandbox_result=SandboxResult(stderr="ZeroDivisionError", exit_code=1, duration_s=0.1),
+        status=RunStatus.FAILED,
+        failure_kind=FailureKind.EXECUTION_ERROR,
+    )
+
+    failed_exec_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+
+    assert failed_exec_report.status == RunStatus.FAILED
+    assert failed_exec_report.evaluation_status == EvaluationStatus.NOT_PERFORMED
+    assert [step.status for step in failed_exec_report.step_results] == [
+        ExecutionStepStatus.SUCCEEDED,
+        ExecutionStepStatus.FAILED,
+        ExecutionStepStatus.BLOCKED,
+    ]
+    data["test_execution_pipeline"].run.assert_not_called()
+    data["evaluator"].evaluate.assert_not_called()
+
+    # Even if a plan attempts TEST without EXECUTE, missing runtime report prevents TEST success
+    plan_without_execute = PlanningResult(
+        plan=ExecutionPlan(
+            plan_summary="Generate then test directly",
+            steps=(
+                ExecutionStep(
+                    step_id="generate",
+                    step_type=ExecutionStepType.GENERATE,
+                    description="Generate code",
+                ),
+                ExecutionStep(
+                    step_id="test",
+                    step_type=ExecutionStepType.TEST,
+                    description="Run tests without execute",
+                    depends_on=("generate",),
+                ),
+            ),
+        ),
+        sandbox_config=SandboxConfig(),
+    )
+    missing_runtime_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=plan_without_execute,
+        repository_context=data["repository_context"],
+    )
+
+    assert missing_runtime_report.status == RunStatus.FAILED
+    assert missing_runtime_report.step_results[1].step_type == ExecutionStepType.TEST
+    assert missing_runtime_report.step_results[1].status == ExecutionStepStatus.FAILED
+    assert missing_runtime_report.step_results[1].failure_kind == FailureKind.EVALUATION_FAILED
+    data["test_execution_pipeline"].run.assert_not_called()
+
+
+def test_controller_failed_or_missing_test_report_prevents_evaluation_success(
+    setup_controller: dict[str, Any],
+) -> None:
+    data = setup_controller
+
+    # Failed test suite prevents evaluation
+    data["test_report_parser"].parse.return_value = TestSuiteReport(
+        passed=False,
+        total_tests=2,
+        passed_tests=1,
+        failed_tests=1,
+        failures=(TestFailure(test="test_add_negative", message="assert -1 == 3"),),
+    )
+    failed_test_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+    assert failed_test_report.status == RunStatus.FAILED
+    assert failed_test_report.test_report is not None
+    assert failed_test_report.test_report.failed_tests == 1
+    assert failed_test_report.evaluation_status == EvaluationStatus.NOT_PERFORMED
+    data["evaluator"].evaluate.assert_not_called()
+
+    # Zero-test report cannot pass TEST step
+    data["test_report_parser"].parse.return_value = TestSuiteReport(
+        passed=False,
+        total_tests=0,
+        passed_tests=0,
+        failed_tests=0,
+    )
+    empty_test_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+    assert empty_test_report.status == RunStatus.FAILED
+    assert empty_test_report.step_results[2].status == ExecutionStepStatus.FAILED
+    assert empty_test_report.step_results[2].failure_kind == FailureKind.EVALUATION_FAILED
+    data["evaluator"].evaluate.assert_not_called()
+
+    # None test report fails TEST step and never reaches evaluator
+    data["test_report_parser"].parse.return_value = None
+    none_test_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=data["planning_result"],
+        repository_context=data["repository_context"],
+    )
+    assert none_test_report.status == RunStatus.FAILED
+    assert none_test_report.step_results[2].status == ExecutionStepStatus.FAILED
+    data["evaluator"].evaluate.assert_not_called()
+
+
+def test_controller_rejects_empty_steps_and_missing_mandatory_stages(
+    setup_controller: dict[str, Any],
+) -> None:
+    data = setup_controller
+
+    # Plan with only INSPECT succeeds all steps in the plan, yet must fail evaluation
+    inspect_only_plan = PlanningResult(
+        plan=ExecutionPlan(
+            plan_summary="Inspect only",
+            steps=(
+                ExecutionStep(
+                    step_id="inspect",
+                    step_type=ExecutionStepType.INSPECT,
+                    description="Inspect repository",
+                ),
+            ),
+        ),
+        sandbox_config=SandboxConfig(),
+    )
+    inspect_only_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=inspect_only_plan,
+        repository_context=data["repository_context"],
+        require_evaluation=True,
+    )
+    assert inspect_only_report.status == RunStatus.FAILED
+    assert inspect_only_report.evaluation_status == EvaluationStatus.NOT_PERFORMED
+    assert inspect_only_report.error_message is not None
+    assert "mandatory stages/reports did not complete" in inspect_only_report.error_message
+    assert "generate" in inspect_only_report.error_message
+
+    # Guard against empty steps collection (all([]) trap)
+    empty_plan = MagicMock(spec=ExecutionPlan)
+    empty_plan.plan_summary = "Empty plan"
+    empty_plan.steps = ()
+    empty_planning_result = MagicMock(spec=PlanningResult)
+    empty_planning_result.plan = empty_plan
+    empty_planning_result.sandbox_config = SandboxConfig()
+
+    empty_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=empty_planning_result,
+        repository_context=data["repository_context"],
+        require_evaluation=False,
+    )
+    assert empty_report.status == RunStatus.FAILED
+    assert empty_report.step_results == ()
+    assert empty_report.error_message is not None
+
+
+def test_controller_preserves_generated_code_and_tests_on_success_and_failure(
+    setup_controller: dict[str, Any],
+) -> None:
+    data = setup_controller
+    generated_test_code = "from solution import add\n\ndef test_add():\n    assert add(1, 2) == 3\n"
+    data["test_execution_pipeline"].run.return_value = TestExecutionResult(
+        sandbox_result=SandboxResult(stdout="1 passed", exit_code=0),
+        generated_tests=generated_test_code,
+    )
+    targeted_plan = PlanningResult(
+        plan=ExecutionPlan(
+            plan_summary="Generate, execute and test calculator",
+            steps=(
+                ExecutionStep(
+                    step_id="generate",
+                    step_type=ExecutionStepType.GENERATE,
+                    description="Generate solution code",
+                    target_files=("calculator.py",),
+                ),
+                ExecutionStep(
+                    step_id="execute",
+                    step_type=ExecutionStepType.EXECUTE,
+                    description="Execute generated code",
+                    depends_on=("generate",),
+                ),
+                ExecutionStep(
+                    step_id="test",
+                    step_type=ExecutionStepType.TEST,
+                    description="Run generated tests",
+                    depends_on=("execute",),
+                ),
+            ),
+        ),
+        sandbox_config=SandboxConfig(),
+    )
+
+    success_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=targeted_plan,
+        repository_context=data["repository_context"],
+    )
+    assert success_report.status == RunStatus.SUCCEEDED
+    assert success_report.generated_code == SOLUTION_CODE
+    assert success_report.generated_tests == generated_test_code
+    assert success_report.solution_target_files == ("calculator.py",)
+
+    # Failed test validation still preserves generated tests via pipeline.last_generated_tests
+    bad_tests = "import os\n\ndef test_bad():\n    assert True\n"
+    data["test_execution_pipeline"].last_generated_tests = bad_tests
+    data["test_execution_pipeline"].run.side_effect = ValueError("Blocked import os")
+
+    failed_report = data["controller"].execute(
+        task_spec=data["task_spec"],
+        planning_result=targeted_plan,
+        repository_context=data["repository_context"],
+    )
+    assert failed_report.status == RunStatus.FAILED
+    assert failed_report.generated_code == SOLUTION_CODE
+    assert failed_report.generated_tests == bad_tests
+    assert failed_report.solution_target_files == ("calculator.py",)

@@ -20,6 +20,7 @@ class TestExecutionPipeline:
         self.test_generator = test_generator
         self.test_harness_validator = test_harness_validator
         self.test_suite_runner = test_suite_runner
+        self.last_generated_tests: str | None = None
 
     def run(
         self,
@@ -29,10 +30,12 @@ class TestExecutionPipeline:
     ) -> TestExecutionResult:
         """Generate, validate and execute tests for a solution."""
 
+        self.last_generated_tests = None
         test_harness = self.test_generator.generate(
             task_spec=task_spec,
             solution_code=solution_code,
         )
+        self.last_generated_tests = test_harness
 
         self.test_harness_validator.validate(test_harness)
 

@@ -23,7 +23,6 @@ Rules:
 - Use pytest for writing tests.
 - Import the solution from the module named solution.
 - Test the stated acceptance criteria.
-- Include normal, boundary and invalid-input cases where applicable.
 - Do not modify the solution.
 - Do not access the host system, environment secrets or external services.
 - Do not install packages or execute shell commands.

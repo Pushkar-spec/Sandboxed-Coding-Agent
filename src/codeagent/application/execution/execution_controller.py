@@ -75,6 +75,8 @@ class _ExecutionState:
 
     repository_context: RepositoryContext
     solution_code: str | None = None
+    solution_target_files: tuple[str, ...] = ()
+    generated_tests: str | None = None
     runtime_report: RuntimeReport | None = None
     test_report: TestSuiteReport | None = None
     evaluation_report: EvaluationReport | None = None
@@ -119,11 +121,13 @@ class ExecutionController:
         repository_context: RepositoryContext,
         *,
         require_evaluation: bool = True,
+        elapsed_execution_s: float = 0.0,
     ) -> ExecutionReport:
         """Execute a validated plan and return a structured report."""
 
         state = _ExecutionState(
             repository_context=repository_context,
+            cumulative_execution_s=elapsed_execution_s,
         )
 
         execution_plan = planning_result.plan
@@ -156,6 +160,7 @@ class ExecutionController:
                 if failed_dependency:
                     step_results[step.step_id] = ExecutionStepResult(
                         step_id=step.step_id,
+                        step_type=step.step_type,
                         status=ExecutionStepStatus.BLOCKED,
                         error_message=("A required dependency failed or was blocked."),
                     )
@@ -194,6 +199,7 @@ class ExecutionController:
                     )
                     result = ExecutionStepResult(
                         step_id=step.step_id,
+                        step_type=step.step_type,
                         status=ExecutionStepStatus.FAILED,
                         error_message=f"Step execution failed: {exc}",
                         failure_kind=failure_kind,
@@ -209,6 +215,7 @@ class ExecutionController:
                 for step in pending_steps:
                     step_results[step.step_id] = ExecutionStepResult(
                         step_id=step.step_id,
+                        step_type=step.step_type,
                         status=ExecutionStepStatus.BLOCKED,
                         error_message=(
                             "Step could not execute because its dependencies were not resolved."
@@ -218,8 +225,8 @@ class ExecutionController:
                 pending_steps.clear()
                 break
 
-        # Determine whether every planned step succeeded.
-        all_steps_succeeded = all(
+        # Determine whether every planned step succeeded (an empty plan must never succeed).
+        all_steps_succeeded = bool(step_results) and all(
             result.status == ExecutionStepStatus.SUCCEEDED for result in step_results.values()
         )
 
@@ -231,12 +238,14 @@ class ExecutionController:
             else EvaluationStatus.NOT_PERFORMED
         )
 
-        if require_evaluation and (
-            state.runtime_report is not None
-            and state.runtime_report.status == RunStatus.SUCCEEDED
-            and state.test_report is not None
-            and state.test_report.passed
-        ):
+        missing_prerequisites = self._missing_evaluation_prerequisites(
+            step_results=step_results,
+            state=state,
+        )
+
+        if require_evaluation and all_steps_succeeded and not missing_prerequisites:
+            assert state.runtime_report is not None
+            assert state.test_report is not None
             try:
                 evaluation_report = self._evaluate_solution(
                     task_spec=task_spec,
@@ -262,11 +271,13 @@ class ExecutionController:
                 else:
                     evaluation_status = EvaluationStatus.NOT_PERFORMED
                     evaluation_error = "Evaluation did not produce an evaluation report."
-        elif require_evaluation and all_steps_succeeded:
+        elif require_evaluation and all_steps_succeeded and missing_prerequisites:
             evaluation_error = (
-                "Required evaluation was not performed because execution and testing "
-                "did not complete."
+                "Required evaluation was not performed because mandatory stages/reports did not "
+                f"complete: {', '.join(missing_prerequisites)}."
             )
+        elif not step_results:
+            evaluation_error = "Execution plan produced no step results."
 
         evaluation_satisfied = evaluation_status == EvaluationStatus.NOT_REQUIRED or (
             evaluation_status == EvaluationStatus.PASSED
@@ -305,7 +316,7 @@ class ExecutionController:
             None,
         )
 
-        # If execution steps succeeded but required evaluation failed,
+        # If execution steps succeeded but required evaluation failed or did not run,
         # classify the overall failure as an evaluation failure.
         if (
             overall_status == RunStatus.FAILED
@@ -330,6 +341,8 @@ class ExecutionController:
             state.runtime_report.sandbox_result if state.runtime_report is not None else None
         )
 
+        execution_duration_s = max(0.0, state.cumulative_execution_s - elapsed_execution_s)
+
         # Construct the complete execution report.
         return ExecutionReport(
             plan_summary=execution_plan.plan_summary,
@@ -339,11 +352,51 @@ class ExecutionController:
             evaluation_report=state.evaluation_report,
             error_message=("; ".join(error_messages) if error_messages else None),
             generated_code=state.solution_code,
+            generated_tests=state.generated_tests,
+            solution_target_files=state.solution_target_files,
             sandbox_result=sandbox_result,
             test_report=state.test_report,
             failure_kind=overall_failure_kind,
-            execution_duration_s=state.cumulative_execution_s,
+            execution_duration_s=execution_duration_s,
         )
+
+    @staticmethod
+    def _missing_evaluation_prerequisites(
+        *,
+        step_results: dict[str, ExecutionStepResult],
+        state: _ExecutionState,
+    ) -> list[str]:
+        """Return missing mandatory stages or reports required before evaluation."""
+
+        missing: list[str] = []
+        succeeded_types = {
+            result.step_type
+            for result in step_results.values()
+            if result.status == ExecutionStepStatus.SUCCEEDED and result.step_type is not None
+        }
+
+        for required_type in (
+            ExecutionStepType.GENERATE,
+            ExecutionStepType.EXECUTE,
+            ExecutionStepType.TEST,
+        ):
+            if required_type not in succeeded_types:
+                missing.append(f"missing {required_type.value.upper()} step")
+
+        if not state.solution_code or not state.solution_code.strip():
+            missing.append("missing generated code")
+
+        if state.runtime_report is None:
+            missing.append("missing runtime report")
+        elif state.runtime_report.status != RunStatus.SUCCEEDED:
+            missing.append("runtime execution did not succeed")
+
+        if state.test_report is None:
+            missing.append("missing test report")
+        elif not state.test_report.passed or state.test_report.total_tests <= 0:
+            missing.append("functional tests did not pass")
+
+        return missing
 
     @staticmethod
     def _classify_step_failure(step: ExecutionStep, exc: Exception) -> FailureKind:
@@ -487,11 +540,26 @@ class ExecutionController:
             next_timeout_s=validated_config.timeout_s,
         )
 
-        test_execution = self.test_execution_pipeline.run(
-            task_spec=task_spec,
-            solution_code=solution_code,
-            config=validated_config,
-        )
+        test_execution = None
+        try:
+            test_execution = self.test_execution_pipeline.run(
+                task_spec=task_spec,
+                solution_code=solution_code,
+                config=validated_config,
+            )
+        finally:
+            captured_tests = getattr(test_execution, "generated_tests", None)
+            if not isinstance(captured_tests, str):
+                pipeline_tests = getattr(
+                    self.test_execution_pipeline,
+                    "last_generated_tests",
+                    None,
+                )
+                if isinstance(pipeline_tests, str):
+                    captured_tests = pipeline_tests
+            if isinstance(captured_tests, str):
+                state.generated_tests = captured_tests
+
         duration_s = getattr(
             getattr(test_execution, "sandbox_result", test_execution),
             "duration_s",
@@ -526,19 +594,26 @@ class ExecutionController:
         """Execute an individual step from the execution plan."""
 
         if step.step_type == ExecutionStepType.GENERATE:
-            state.solution_code = self._generate_solution(
+            generated_code = self._generate_solution(
                 task_spec=task_spec,
                 repository_context=state.repository_context,
             )
 
+            if not isinstance(generated_code, str) or not generated_code.strip():
+                raise CodeGenerationError("Generated code cannot be empty.")
+
+            state.solution_code = generated_code
+            state.solution_target_files = step.target_files
+
             return ExecutionStepResult(
                 step_id=step.step_id,
+                step_type=step.step_type,
                 status=ExecutionStepStatus.SUCCEEDED,
                 output="Solution code generated successfully.",
             )
 
         if step.step_type == ExecutionStepType.EXECUTE:
-            if state.solution_code is None:
+            if not state.solution_code or not state.solution_code.strip():
                 raise ValueError("Cannot execute because solution code has not been generated.")
 
             runtime_report = self._execute_solution(
@@ -548,10 +623,14 @@ class ExecutionController:
                 state=state,
             )
 
+            if not isinstance(runtime_report, RuntimeReport):
+                raise RuntimeError("Runtime monitor did not produce a valid RuntimeReport.")
+
             state.runtime_report = runtime_report
 
             return ExecutionStepResult(
                 step_id=step.step_id,
+                step_type=step.step_type,
                 status=(
                     ExecutionStepStatus.SUCCEEDED
                     if runtime_report.status == RunStatus.SUCCEEDED
@@ -564,10 +643,10 @@ class ExecutionController:
             )
 
         if step.step_type == ExecutionStepType.TEST:
-            if state.solution_code is None:
+            if not state.solution_code or not state.solution_code.strip():
                 raise ValueError("Cannot run tests because solution code has not been generated.")
 
-            if state.runtime_report is None:
+            if not isinstance(state.runtime_report, RuntimeReport):
                 raise ValueError("Cannot run tests because execution has not completed.")
 
             if state.runtime_report.status != RunStatus.SUCCEEDED:
@@ -580,10 +659,24 @@ class ExecutionController:
                 state=state,
             )
 
+            if not isinstance(test_report, TestSuiteReport):
+                raise RuntimeError("Test report parser did not produce a valid TestSuiteReport.")
+
             state.test_report = test_report
+
+            if test_report.total_tests <= 0:
+                return ExecutionStepResult(
+                    step_id=step.step_id,
+                    step_type=step.step_type,
+                    status=ExecutionStepStatus.FAILED,
+                    output="0/0 tests passed.",
+                    error_message="Test execution ran zero tests.",
+                    failure_kind=FailureKind.EVALUATION_FAILED,
+                )
 
             return ExecutionStepResult(
                 step_id=step.step_id,
+                step_type=step.step_type,
                 status=(
                     ExecutionStepStatus.SUCCEEDED
                     if test_report.passed
@@ -608,6 +701,7 @@ class ExecutionController:
 
             return ExecutionStepResult(
                 step_id=step.step_id,
+                step_type=step.step_type,
                 status=ExecutionStepStatus.SUCCEEDED,
                 output=(
                     "Repository inspection completed. "

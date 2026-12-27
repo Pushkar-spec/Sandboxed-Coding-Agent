@@ -16,6 +16,10 @@ class PlanValidationError(ValueError):
     """Raised when an execution plan violates application policies."""
 
 
+class PlanSecurityError(PlanValidationError):
+    """Raised when an execution plan references unsafe or unauthorized file paths."""
+
+
 class PlanValidator:
     """Validates an execution plan against repository and task constraints."""
 
@@ -33,6 +37,7 @@ class PlanValidator:
         task_spec: TaskSpec,
         repository_context: RepositoryContext,
     ) -> ExecutionPlan:
+        self._validate_required_stages(plan)
         self._validate_target_files(
             plan=plan,
             task_spec=task_spec,
@@ -40,6 +45,71 @@ class PlanValidator:
         )
 
         return plan
+
+    @staticmethod
+    def _validate_required_stages(plan: ExecutionPlan) -> None:
+        """Enforce mandatory coding stages and valid ordering dependencies."""
+
+        if not plan.steps:
+            raise PlanValidationError("Execution plan must contain at least one step.")
+
+        by_type: dict[ExecutionStepType, list[str]] = {
+            step_type: [] for step_type in ExecutionStepType
+        }
+        depends_map: dict[str, tuple[str, ...]] = {}
+
+        for step in plan.steps:
+            by_type[step.step_type].append(step.step_id)
+            depends_map[step.step_id] = step.depends_on
+
+        for required_type in (
+            ExecutionStepType.GENERATE,
+            ExecutionStepType.EXECUTE,
+            ExecutionStepType.TEST,
+        ):
+            matching = by_type[required_type]
+            if not matching:
+                raise PlanValidationError(
+                    f"Execution plan must include a {required_type.value.upper()} step."
+                )
+            if len(matching) > 1:
+                raise PlanValidationError(
+                    f"Execution plan must contain exactly one {required_type.value.upper()} step."
+                )
+
+        generate_id = by_type[ExecutionStepType.GENERATE][0]
+        execute_id = by_type[ExecutionStepType.EXECUTE][0]
+        test_id = by_type[ExecutionStepType.TEST][0]
+
+        def ancestors_of(step_id: str) -> set[str]:
+            seen: set[str] = set()
+            stack = list(depends_map[step_id])
+            while stack:
+                dep = stack.pop()
+                if dep not in seen:
+                    seen.add(dep)
+                    stack.extend(depends_map.get(dep, ()))
+            return seen
+
+        generate_ancestors = ancestors_of(generate_id)
+        execute_ancestors = ancestors_of(execute_id)
+        test_ancestors = ancestors_of(test_id)
+
+        for inspect_id in by_type[ExecutionStepType.INSPECT]:
+            if inspect_id not in generate_ancestors:
+                raise PlanValidationError(
+                    f"GENERATE step '{generate_id}' must depend on INSPECT step '{inspect_id}'."
+                )
+
+        if generate_id not in execute_ancestors:
+            raise PlanValidationError(
+                f"EXECUTE step '{execute_id}' must depend on GENERATE step '{generate_id}'."
+            )
+
+        if execute_id not in test_ancestors:
+            raise PlanValidationError(
+                f"TEST step '{test_id}' must depend on EXECUTE step '{execute_id}'."
+            )
 
     def _validate_target_files(
         self,
@@ -82,18 +152,18 @@ class PlanValidator:
                 normalized_target = self._validate_safe_path(target_file)
 
                 if self.sensitive_file_filter.is_sensitive(Path(normalized_target)):
-                    raise PlanValidationError(
+                    raise PlanSecurityError(
                         f"Step '{step.step_id}' references an unauthorized file: '{target_file}'"
                     )
 
                 if step.step_type == ExecutionStepType.INSPECT:
                     if normalized_target not in allowed_readable:
-                        raise PlanValidationError(
+                        raise PlanSecurityError(
                             f"Step '{step.step_id}' references an unauthorized file: "
                             f"'{target_file}'"
                         )
                 elif normalized_target not in (allowed_modifiable | allowed_new_outputs):
-                    raise PlanValidationError(
+                    raise PlanSecurityError(
                         f"Step '{step.step_id}' references an unauthorized file: '{target_file}'"
                     )
 
@@ -123,4 +193,4 @@ class PlanValidator:
         try:
             return normalize_safe_relative_path(file_path)
         except ValueError as exc:
-            raise PlanValidationError(str(exc)) from exc
+            raise PlanSecurityError(str(exc)) from exc

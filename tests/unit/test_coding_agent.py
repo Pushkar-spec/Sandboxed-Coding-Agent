@@ -5,6 +5,8 @@ import pytest
 
 from codeagent.application.coding_agent import CodingAgent
 from codeagent.application.execution.execution_controller import ExecutionController
+from codeagent.application.execution.execution_planner import ExecutionPlanningError
+from codeagent.application.execution.plan_validator import PlanSecurityError, PlanValidationError
 from codeagent.application.execution.planning_pipeline import PlanningPipeline
 from codeagent.application.execution.resource_policy import ResourcePolicy, ResourcePolicyError
 from codeagent.application.execution.retry_feedback_builder import RetryFeedbackBuilder
@@ -14,18 +16,26 @@ from codeagent.application.repository_discovery.models import (
 )
 from codeagent.application.task_analyzer import TaskAnalyzer
 from codeagent.domain.model import (
+    AttemptRecord,
     Complexity,
     EvaluationReport,
+    EvaluationStatus,
     ExecutionPlan,
     ExecutionReport,
     ExecutionStep,
+    ExecutionStepResult,
+    ExecutionStepStatus,
     ExecutionStepType,
+    FailureKind,
     PlanningResult,
     RetryFeedback,
     RunStatus,
     SandboxConfig,
     TaskSpec,
+    TestFailure,
+    TestSuiteReport,
 )
+from codeagent.llm.errors import LLMConfigurationError, LLMRequestError
 
 
 @pytest.fixture
@@ -380,3 +390,200 @@ def test_retry_feedback_is_preserved_in_order(
     )
 
     assert feedback_builder.build.call_count == 3
+
+
+def test_attempt_record_preserves_step_and_test_diagnostics(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, _, _, planner, controller, feedback_builder = coding_agent
+    planner.prepare.return_value = planning_result
+
+    step_results = (
+        ExecutionStepResult(
+            step_id="generate",
+            step_type=ExecutionStepType.GENERATE,
+            status=ExecutionStepStatus.SUCCEEDED,
+        ),
+        ExecutionStepResult(
+            step_id="execute",
+            step_type=ExecutionStepType.EXECUTE,
+            status=ExecutionStepStatus.FAILED,
+            failure_kind=FailureKind.EXECUTION_ERROR,
+            error_message="Exit code 1",
+        ),
+        ExecutionStepResult(
+            step_id="test",
+            step_type=ExecutionStepType.TEST,
+            status=ExecutionStepStatus.BLOCKED,
+            error_message="Blocked by prerequisite step 'execute'.",
+        ),
+    )
+    test_report = TestSuiteReport(
+        passed=False,
+        total_tests=3,
+        passed_tests=1,
+        failed_tests=2,
+        failures=(
+            TestFailure(test="test_add_positive", message="assert -1 == 3"),
+            TestFailure(test="test_add_negative", message="assert 1 == -3"),
+        ),
+    )
+    failed_report = ExecutionReport(
+        plan_summary="Calculator fix",
+        status=RunStatus.FAILED,
+        step_results=step_results,
+        generated_code="def add(a, b): return a - b",
+        test_report=test_report,
+        evaluation_status=EvaluationStatus.NOT_PERFORMED,
+        failure_kind=FailureKind.EXECUTION_ERROR,
+        error_message="Runtime execution failed",
+        execution_duration_s=1.0,
+    )
+    succeeded_report = ExecutionReport(
+        plan_summary="Calculator fix",
+        status=RunStatus.SUCCEEDED,
+        step_results=(
+            ExecutionStepResult(
+                step_id="generate",
+                step_type=ExecutionStepType.GENERATE,
+                status=ExecutionStepStatus.SUCCEEDED,
+            ),
+        ),
+        generated_code="def add(a, b): return a + b",
+        test_report=TestSuiteReport(passed=True, total_tests=3, passed_tests=3, failed_tests=0),
+        evaluation_status=EvaluationStatus.PASSED,
+        evaluation_report=EvaluationReport(passed=True),
+        execution_duration_s=1.0,
+    )
+    controller.execute.side_effect = [failed_report, succeeded_report]
+    feedback_builder.build.return_value = RetryFeedback(
+        attempt_number=1,
+        failure_kind=FailureKind.EXECUTION_ERROR,
+        failure_message="Runtime execution failed",
+    )
+
+    result = agent.run("Fix calculator", Path("project"))
+
+    assert result.status == RunStatus.SUCCEEDED
+    assert len(result.attempts) == 2
+    first_attempt = result.attempts[0]
+    assert first_attempt.step_results == step_results
+    assert first_attempt.evaluation_status == EvaluationStatus.NOT_PERFORMED
+    assert first_attempt.test_report == test_report
+    assert first_attempt.failure_kind == FailureKind.EXECUTION_ERROR
+    assert result.attempts[1].evaluation_status == EvaluationStatus.PASSED
+
+
+def test_structural_planning_error_is_recorded_and_retried(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, _, _, planner, controller, _ = coding_agent
+
+    planner.prepare.side_effect = [
+        PlanValidationError("Plan must include a test step."),
+        ExecutionPlanningError("Planner returned invalid JSON"),
+        planning_result,
+    ]
+    controller.execute.return_value = ExecutionReport(
+        plan_summary="Calculator fix",
+        status=RunStatus.SUCCEEDED,
+        generated_code="def add(a, b): return a + b",
+        evaluation_status=EvaluationStatus.PASSED,
+        evaluation_report=EvaluationReport(passed=True),
+        execution_duration_s=1.0,
+    )
+
+    result = agent.run("Fix calculator", Path("project"))
+
+    assert result.status == RunStatus.SUCCEEDED
+    assert len(result.attempts) == 3
+    assert result.attempts[0].failure_kind == FailureKind.GENERATION_ERROR
+    assert result.attempts[1].failure_kind == FailureKind.GENERATION_ERROR
+    assert planner.prepare.call_count == 3
+    assert len(planner.prepare.call_args_list[1].kwargs["retry_feedback"]) == 1
+
+
+@pytest.mark.parametrize(
+    "fatal_error",
+    [
+        PlanSecurityError("Path traversal outside workspace"),
+        LLMConfigurationError("Invalid Ollama model configuration"),
+        LLMRequestError("LLM endpoint unreachable"),
+    ],
+)
+def test_permanent_security_or_provider_errors_do_not_retry(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    fatal_error: Exception,
+) -> None:
+    agent, _, _, planner, controller, _ = coding_agent
+    planner.prepare.side_effect = fatal_error
+
+    with pytest.raises(type(fatal_error)):
+        agent.run("Fix calculator", Path("project"))
+
+    assert planner.prepare.call_count == 1
+    controller.execute.assert_not_called()
+
+
+def test_agent_preserves_generated_tests_and_notifies_per_attempt(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, _, _, planner, controller, feedback_builder = coding_agent
+    planner.prepare.return_value = planning_result
+
+    attempt_1_report = ExecutionReport(
+        plan_summary="Attempt 1",
+        status=RunStatus.FAILED,
+        generated_code="def add(a, b):\n    return a - b",
+        generated_tests="def test_add():\n    assert add(2, 3) == 5",
+        solution_target_files=("calculator.py",),
+        evaluation_status=EvaluationStatus.NOT_PERFORMED,
+        failure_kind=FailureKind.EVALUATION_FAILED,
+        error_message="test_add failed",
+        execution_duration_s=1.0,
+    )
+    attempt_2_report = ExecutionReport(
+        plan_summary="Attempt 2",
+        status=RunStatus.SUCCEEDED,
+        generated_code="def add(a, b):\n    return a + b",
+        generated_tests="def test_add():\n    assert add(2, 3) == 5",
+        solution_target_files=("calculator.py",),
+        evaluation_status=EvaluationStatus.PASSED,
+        evaluation_report=EvaluationReport(passed=True),
+        execution_duration_s=1.0,
+    )
+    controller.execute.side_effect = [attempt_1_report, attempt_2_report]
+    feedback_builder.build.return_value = RetryFeedback(
+        attempt_number=1,
+        failure_kind=FailureKind.EVALUATION_FAILED,
+        failure_message="test_add failed",
+    )
+
+    observed_attempts: list[tuple[int, str | None, str | None]] = []
+
+    def record_callback(attempt: AttemptRecord) -> None:
+        observed_attempts.append(
+            (
+                attempt.attempt_number,
+                attempt.generated_code,
+                attempt.generated_tests,
+            )
+        )
+
+    result = agent.run(
+        "Fix calculator",
+        Path("project"),
+        on_attempt_complete=record_callback,
+    )
+
+    assert result.status == RunStatus.SUCCEEDED
+    assert observed_attempts == [
+        (1, "def add(a, b):\n    return a - b", "def test_add():\n    assert add(2, 3) == 5"),
+        (2, "def add(a, b):\n    return a + b", "def test_add():\n    assert add(2, 3) == 5"),
+    ]
+    assert result.attempts[0].generated_tests == "def test_add():\n    assert add(2, 3) == 5"
+    assert result.attempts[0].solution_target_files == ("calculator.py",)
+    assert result.attempts[1].generated_tests == "def test_add():\n    assert add(2, 3) == 5"

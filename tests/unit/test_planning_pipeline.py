@@ -69,6 +69,20 @@ def valid_plan() -> ExecutionPlan:
                 target_files=("src/login.py",),
                 depends_on=("step_1",),
             ),
+            ExecutionStep(
+                step_id="step_3",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Execute the login implementation.",
+                target_files=(),
+                depends_on=("step_2",),
+            ),
+            ExecutionStep(
+                step_id="step_4",
+                step_type=ExecutionStepType.TEST,
+                description="Run tests for the login implementation.",
+                target_files=(),
+                depends_on=("step_3",),
+            ),
         ),
     )
 
@@ -122,7 +136,6 @@ def test_pipeline_rejects_unauthorized_plan(
     task_spec: TaskSpec,
     repository_context: RepositoryContext,
 ) -> None:
-
     planner_mock.plan.return_value = ExecutionPlan(
         plan_summary="Access an unauthorized file.",
         steps=(
@@ -133,10 +146,55 @@ def test_pipeline_rejects_unauthorized_plan(
                 target_files=("src/admin.py",),
                 depends_on=(),
             ),
+            ExecutionStep(
+                step_id="step_2",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate.",
+                target_files=("src/login.py",),
+                depends_on=("step_1",),
+            ),
+            ExecutionStep(
+                step_id="step_3",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Execute.",
+                depends_on=("step_2",),
+            ),
+            ExecutionStep(
+                step_id="step_4",
+                step_type=ExecutionStepType.TEST,
+                description="Test.",
+                depends_on=("step_3",),
+            ),
         ),
     )
 
-    with pytest.raises(PlanValidationError):
+    with pytest.raises(PlanValidationError, match="unauthorized file"):
+        pipeline.prepare(
+            task_spec=task_spec,
+            repository_context=repository_context,
+            sandbox_config=SandboxConfig(),
+        )
+
+
+def test_pipeline_rejects_incomplete_plan(
+    pipeline: PlanningPipeline,
+    planner_mock: Mock,
+    task_spec: TaskSpec,
+    repository_context: RepositoryContext,
+) -> None:
+    planner_mock.plan.return_value = ExecutionPlan(
+        plan_summary="Incomplete plan missing execute and test.",
+        steps=(
+            ExecutionStep(
+                step_id="step_1",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate code.",
+                target_files=("src/login.py",),
+            ),
+        ),
+    )
+
+    with pytest.raises(PlanValidationError, match="EXECUTE"):
         pipeline.prepare(
             task_spec=task_spec,
             repository_context=repository_context,

@@ -39,24 +39,49 @@ Return ONLY a valid JSON object matching this structure:
             "description": "Inspect the authentication implementation",
             "target_files": ["src/auth.py"],
             "depends_on": []
+        },
+        {
+            "step_id": "step_2",
+            "step_type": "generate",
+            "description": "Generate the updated implementation",
+            "target_files": ["src/auth.py"],
+            "depends_on": ["step_1"]
+        },
+        {
+            "step_id": "step_3",
+            "step_type": "execute",
+            "description": "Execute the generated code in the sandbox",
+            "target_files": [],
+            "depends_on": ["step_2"]
+        },
+        {
+            "step_id": "step_4",
+            "step_type": "test",
+            "description": "Run tests to verify functionality",
+            "target_files": [],
+            "depends_on": ["step_3"]
         }
     ]
 }
 
 Allowed step types:
-- inspect: Understand existing code and repository structure.
-- generate: Generate or modify code.
-- execute: Execute generated code or an approved operation.
-- test: Run tests to verify functionality.
+- inspect: Optional step to read existing code when more context is needed.
+- generate: Mandatory step to generate the solution code.
+- execute: Mandatory step to execute the generated code in the sandbox.
+- test: Mandatory step to run automated tests against the generated code.
 
 Rules:
-- Generate between 1 and 20 steps.
+- Every plan MUST include exactly one generate step, one execute step, and one test step.
+- inspect steps are optional; if included, generate must depend on all inspect steps.
+- execute MUST depend on generate.
+- test MUST depend on execute.
+- Generate between 3 and 20 steps.
 - Every step must have a unique step_id.
 - Every dependency must reference an existing step.
 - Do not create circular dependencies.
 - A step must not depend on itself.
-- Use dependencies to express execution order.
-- Only reference files present in the supplied repository context.
+- Use dependencies to express execution order: inspect (optional) -> generate -> execute -> test.
+- Only reference files present in the supplied repository context or expected_artifacts.
 - Do not invent file paths.
 - Do not include arbitrary shell commands.
 - Do not include CPU, memory, timeout or network settings.

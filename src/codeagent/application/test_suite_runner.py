@@ -190,6 +190,7 @@ class TestSuiteRunner:
 
             return TestExecutionResult(
                 sandbox_result=cleaned_result,
+                generated_tests=test_harness,
                 raw_report=raw_report,
                 expected_tests=expected_tests,
                 duplicate_reports=duplicate_reports,

@@ -73,10 +73,17 @@ def create_valid_plan_response() -> str:
                 },
                 {
                     "step_id": "step_3",
+                    "step_type": "execute",
+                    "description": "Execute the login endpoint code.",
+                    "target_files": [],
+                    "depends_on": ["step_2"],
+                },
+                {
+                    "step_id": "step_4",
                     "step_type": "test",
                     "description": "Test the login endpoint.",
                     "target_files": ["src/app.py"],
-                    "depends_on": ["step_2"],
+                    "depends_on": ["step_3"],
                 },
             ],
         }
@@ -99,10 +106,11 @@ def test_plan_returns_valid_execution_plan() -> None:
 
     assert isinstance(plan, ExecutionPlan)
     assert plan.plan_summary == "Implement and test the login endpoint."
-    assert len(plan.steps) == 3
+    assert len(plan.steps) == 4
     assert plan.steps[0].step_type == ExecutionStepType.INSPECT
     assert plan.steps[1].depends_on == ("step_1",)
     assert plan.steps[2].depends_on == ("step_2",)
+    assert plan.steps[3].depends_on == ("step_3",)
 
 
 def test_plan_handles_markdown_wrapped_json() -> None:
@@ -115,7 +123,7 @@ def test_plan_handles_markdown_wrapped_json() -> None:
     )
 
     assert isinstance(plan, ExecutionPlan)
-    assert len(plan.steps) == 3
+    assert len(plan.steps) == 4
 
 
 def test_plan_raises_error_for_invalid_json() -> None:
@@ -261,3 +269,12 @@ def test_build_payload_without_feedback_returns_empty_list() -> None:
     )
 
     assert payload["retry_feedback"] == []
+
+
+def test_planner_prompt_specifies_mandatory_stages_and_ordering() -> None:
+    prompt = ExecutionPlanner.SYSTEM_PROMPT.lower()
+    assert "exactly one generate step" in prompt
+    assert "one execute step" in prompt
+    assert "one test step" in prompt
+    assert "execute must depend on generate" in prompt
+    assert "test must depend on execute" in prompt
