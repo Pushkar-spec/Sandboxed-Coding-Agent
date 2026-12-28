@@ -148,6 +148,11 @@ class PlanValidator:
         allowed_new_outputs = self._build_safe_allowlist(task_spec.expected_artifacts)
 
         for step in plan.steps:
+            if step.step_type == ExecutionStepType.GENERATE:
+                if len(step.target_files) != 1:
+                    raise PlanValidationError(
+                        "GENERATE step must target exactly one repository file."
+                    )
             for target_file in step.target_files:
                 normalized_target = self._validate_safe_path(target_file)
 

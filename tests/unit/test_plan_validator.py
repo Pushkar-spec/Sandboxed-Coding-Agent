@@ -79,11 +79,12 @@ def test_validator_accepts_authorized_files(
     task_spec: TaskSpec,
     repository_context: RepositoryContext,
 ) -> None:
-    plan = create_plan(("src/app.py", "src/auth.py"))
+    for target in ("src/app.py", "src/auth.py"):
+        plan = create_plan((target,))
 
-    result = validator.validate(plan, task_spec, repository_context)
+        result = validator.validate(plan, task_spec, repository_context)
 
-    assert result == plan
+        assert result == plan
 
 
 def test_validator_accepts_expected_artifacts(
@@ -518,3 +519,36 @@ def test_validator_rejects_missing_stage_dependencies_and_duplicates(
     )
     with pytest.raises(PlanValidationError, match="must depend on INSPECT"):
         validator.validate(unconnected_inspect, task_spec, repository_context)
+
+
+def test_generate_step_requires_exactly_one_target(
+    validator: PlanValidator,
+    task_spec: TaskSpec,
+    repository_context: RepositoryContext,
+) -> None:
+    plan = ExecutionPlan(
+        plan_summary="Fix calculator",
+        steps=(
+            ExecutionStep(
+                step_id="generate",
+                step_type=ExecutionStepType.GENERATE,
+                description="Generate solution",
+                target_files=(),
+            ),
+            ExecutionStep(
+                step_id="execute",
+                step_type=ExecutionStepType.EXECUTE,
+                description="Execute solution",
+                depends_on=("generate",),
+            ),
+            ExecutionStep(
+                step_id="test",
+                step_type=ExecutionStepType.TEST,
+                description="Test solution",
+                depends_on=("execute",),
+            ),
+        ),
+    )
+
+    with pytest.raises(PlanValidationError, match="exactly one"):
+        validator.validate(plan, task_spec, repository_context)

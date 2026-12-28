@@ -594,6 +594,15 @@ class ExecutionController:
         """Execute an individual step from the execution plan."""
 
         if step.step_type == ExecutionStepType.GENERATE:
+            # M1 supports one repository target per generation step.
+            if len(step.target_files) != 1:
+                raise ValueError(
+                    "GENERATE step must target exactly one repository file."
+                )
+
+            # Normalize the target before preserving it in the execution state.
+            target_file = normalize_safe_relative_path(step.target_files[0])
+
             generated_code = self._generate_solution(
                 task_spec=task_spec,
                 repository_context=state.repository_context,
@@ -603,7 +612,14 @@ class ExecutionController:
                 raise CodeGenerationError("Generated code cannot be empty.")
 
             state.solution_code = generated_code
-            state.solution_target_files = step.target_files
+            state.solution_target_files = (target_file,)
+
+            return ExecutionStepResult(
+                step_id=step.step_id,
+                step_type=step.step_type,
+                status=ExecutionStepStatus.SUCCEEDED,
+                output=f"Solution code generated successfully for '{target_file}'.",
+            )
 
             return ExecutionStepResult(
                 step_id=step.step_id,

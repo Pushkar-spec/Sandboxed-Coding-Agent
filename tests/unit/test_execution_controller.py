@@ -39,11 +39,17 @@ SOLUTION_CODE = "def add(a, b):\n    return a + b"
 
 @pytest.fixture
 def setup_controller(tmp_path: Path) -> dict[str, Any]:
-    task_spec = TaskSpec(task="Create a calculator")
+    task_spec = TaskSpec(
+        task="Create a calculator",
+        expected_artifacts=("calculator.py",),
+    )
 
     repository_context = RepositoryContext(
         root=tmp_path,
         task="Create a calculator",
+        relevant_files=(Path("calculator.py"),),
+        readable_files=(Path("calculator.py"),),
+        modifiable_files=(Path("calculator.py"),),
     )
 
     sandbox_result = SandboxResult(
@@ -109,6 +115,7 @@ def setup_controller(tmp_path: Path) -> dict[str, Any]:
                     step_id="generate",
                     step_type=ExecutionStepType.GENERATE,
                     description="Generate solution code",
+                    target_files=("calculator.py",),
                 ),
                 ExecutionStep(
                     step_id="execute",
@@ -271,6 +278,7 @@ def test_controller_resolves_out_of_order_dependencies(setup_controller: dict[st
                 step_id="generate",
                 step_type=ExecutionStepType.GENERATE,
                 description="Generate solution",
+                target_files=("calculator.py",),
             ),
         ),
     )
@@ -511,6 +519,7 @@ def test_controller_evaluation_outcomes_and_incomplete_stages(
                     step_id="generate",
                     step_type=ExecutionStepType.GENERATE,
                     description="Generate code",
+                    target_files=("calculator.py",),
                 ),
                 ExecutionStep(
                     step_id="execute",
@@ -647,6 +656,7 @@ def test_controller_failed_execution_blocks_test_and_missing_runtime_report_fail
                     step_id="generate",
                     step_type=ExecutionStepType.GENERATE,
                     description="Generate code",
+                    target_files=("calculator.py",),
                 ),
                 ExecutionStep(
                     step_id="test",
