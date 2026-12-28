@@ -117,6 +117,7 @@ def test_evaluator_preserves_feedback_from_all_evaluators() -> None:
             self,
             spec: TaskSpec,
             result: SandboxResult,
+            proposed_files: tuple[str, ...] = (),     
         ) -> EvaluationReport:
             return EvaluationReport(
                 passed=False,
@@ -214,3 +215,49 @@ def test_evaluation_passes_when_all_three_evaluators_pass() -> None:
 
     assert report.passed is True
     assert report.failed_criteria == ()
+
+
+def test_evaluation_passes_when_expected_file_is_a_proposed_target() -> None:
+    """Pass when the expected file is a proposed target, not a sandbox artifact."""
+    spec = TaskSpec(
+        task="Fix calculator.py",
+        expected_artifacts=(".py",),
+    )
+    result = SandboxResult(
+        exit_code=0,
+        artifacts={},
+    )
+
+    evaluator = Evaluator()
+    report = evaluator.evaluate(
+        spec,
+        result,
+        successful_test_report(),
+        proposed_files=("calculator.py",),
+    )
+
+    assert report.passed is True
+    assert report.failed_criteria == ()
+
+
+def test_evaluation_fails_when_proposed_target_does_not_match_expected_artifact() -> None:
+    """Fail when neither sandbox artifacts nor proposed targets match the expectation."""
+    spec = TaskSpec(
+        task="Generate a CSV file",
+        expected_artifacts=(".csv",),
+    )
+    result = SandboxResult(
+        exit_code=0,
+        artifacts={},
+    )
+
+    evaluator = Evaluator()
+    report = evaluator.evaluate(
+        spec,
+        result,
+        successful_test_report(),
+        proposed_files=("calculator.py",),
+    )
+
+    assert report.passed is False
+    assert report.failed_criteria

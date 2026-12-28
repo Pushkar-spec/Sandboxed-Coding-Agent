@@ -22,9 +22,10 @@ class Evaluator:
         spec: TaskSpec,
         result: SandboxResult,
         test_report: TestSuiteReport,
+        proposed_files: tuple[str, ...] = (),
     ) -> EvaluationReport:
         process_report = self.process_evaluator.evaluate(result)
-        artifact_report = self.artifact_evaluator.evaluate(spec, result)
+        artifact_report = self.artifact_evaluator.evaluate(spec, result, proposed_files=proposed_files)
         test_suite_report = self.test_suite_evaluator.evaluate(test_report)
 
         reports = (process_report, artifact_report, test_suite_report)

@@ -251,6 +251,7 @@ class ExecutionController:
                     task_spec=task_spec,
                     runtime_report=state.runtime_report,
                     test_report=state.test_report,
+                    solution_target_files=state.solution_target_files,
                 )
             except OPERATIONAL_EVALUATION_EXCEPTIONS as exc:
                 logger.warning(
@@ -574,6 +575,7 @@ class ExecutionController:
         task_spec: TaskSpec,
         runtime_report: RuntimeReport,
         test_report: TestSuiteReport,
+        solution_target_files: tuple[str, ...],
     ) -> EvaluationReport:
         """Evaluate execution, artifacts and functional test results."""
 
@@ -581,6 +583,7 @@ class ExecutionController:
             spec=task_spec,
             result=runtime_report.sandbox_result,
             test_report=test_report,
+            proposed_files=solution_target_files,
         )
 
     def _execute_step(

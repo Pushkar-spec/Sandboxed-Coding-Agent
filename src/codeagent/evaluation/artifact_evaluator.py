@@ -8,6 +8,7 @@ class ArtifactEvaluator:
         self,
         spec: TaskSpec,
         result: SandboxResult,
+        proposed_files: tuple[str, ...] = (),
     ) -> EvaluationReport:
         expected = spec.expected_artifacts
 
@@ -17,7 +18,7 @@ class ArtifactEvaluator:
                 feedback=("No output artifacts were required.",),
             )
 
-        generated_files = set(result.artifacts.keys())
+        generated_files = set(result.artifacts.keys()) | set(proposed_files)
 
         missing = tuple(
             extension
