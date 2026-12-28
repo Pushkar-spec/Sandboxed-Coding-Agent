@@ -25,6 +25,7 @@ from codeagent.application.repository_discovery.discovery import RepositoryDisco
 from codeagent.application.repository_discovery.sensitive_file_filter import (
     SensitiveFileFilter,
 )
+from codeagent.application.repository_file_applier import RepositoryFileApplier
 from codeagent.application.task_analyzer import TaskAnalyzer
 from codeagent.application.test_suite_runner import TestSuiteRunner
 from codeagent.application.testing.test_execution_pipeline import (
@@ -201,6 +202,10 @@ def create_coding_agent(settings: Settings) -> CodingAgent:
 
     retry_feedback_builder = RetryFeedbackBuilder()
 
+    file_applier = RepositoryFileApplier(
+        sensitive_file_filter=infrastructure.sensitive_file_filter,
+    )
+
     return CodingAgent(
         task_analyzer=task_analyzer,
         repository_discovery=repository_discovery,
@@ -208,4 +213,5 @@ def create_coding_agent(settings: Settings) -> CodingAgent:
         execution_controller=execution_controller,
         retry_feedback_builder=retry_feedback_builder,
         resource_policy=infrastructure.resource_policy,
+        file_applier=file_applier,
     )

@@ -96,8 +96,6 @@ def test_cli_displays_attempt_step_and_runtime_diagnostics_without_leaking_secre
     generated_tests = (
         "from solution import add\n\ndef test_add_positive():\n    assert add(1, 2) == 3\n"
     )
-    solution_code = "def add(a: int, b: int) -> int:\n    return a - b\n" + ("# pad line\n" * 60)
-    generated_tests = "from solution import add\n\ndef test_add_positive():\n    assert add(1, 2) == 3\n"
     attempt = AttemptRecord(
         attempt_number=1,
         generated_code=solution_code,
@@ -179,6 +177,7 @@ def test_cli_displays_attempt_step_and_runtime_diagnostics_without_leaking_secre
     assert "GENERATED TESTS:" in result.stdout
     assert generated_tests.strip() in result.stdout
     assert "EXECUTION:\nStatus: FAILED" in result.stdout
+    assert result.stdout.count("TEST RESULTS:") == 1
     assert "TEST RESULTS:\nPassed: 1\nFailed: 2" in result.stdout
     assert "test_add_positive: assert -1 == 3" in result.stdout
     assert "EVALUATION:\nStatus: FAILED" in result.stdout
@@ -254,6 +253,7 @@ def test_cli_streams_multiple_attempts_without_duplication_using_fake_pipeline(
     from codeagent.application.repository_discovery.sensitive_file_filter import (
         SensitiveFileFilter,
     )
+    from codeagent.application.repository_file_applier import RepositoryFileApplier
     from codeagent.application.task_analyzer import TaskAnalyzer
     from codeagent.application.test_suite_runner import TRUSTED_REPORT_FILENAME, TestSuiteRunner
     from codeagent.application.testing.test_execution_pipeline import TestExecutionPipeline
@@ -390,6 +390,7 @@ def test_cli_streams_multiple_attempts_without_duplication_using_fake_pipeline(
         ),
         retry_feedback_builder=RetryFeedbackBuilder(),
         resource_policy=policy,
+        file_applier=RepositoryFileApplier(sensitive_file_filter=sensitive_filter),
     )
 
     monkeypatch.setattr("codeagent.create_coding_agent", lambda settings: real_agent)
@@ -400,6 +401,7 @@ def test_cli_streams_multiple_attempts_without_duplication_using_fake_pipeline(
     )
 
     assert result.exit_code == 0
+    assert (tmp_path / "calculator.py").read_text(encoding="utf-8") == good_solution
     assert result.stdout.count("ATTEMPT 1") == 1
     assert result.stdout.count("ATTEMPT 2") == 1
     attempt_1_idx = result.stdout.index("ATTEMPT 1")

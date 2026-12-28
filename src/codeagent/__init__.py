@@ -145,22 +145,6 @@ def _echo_attempt_diagnostics(attempt: AttemptRecord) -> None:
             typer.echo(f"Reason: {_redact_secrets(test_step.error_message)}")
     else:
         typer.echo("Not run")
-    typer.echo("\nTEST RESULTS:")
-    if attempt.test_report is not None:
-        typer.echo(f"Passed: {attempt.test_report.passed_tests}")
-        typer.echo(f"Failed: {attempt.test_report.failed_tests}")
-        if attempt.test_report.failures:
-            typer.echo("Failures:")
-            for failure in attempt.test_report.failures:
-                typer.echo(
-                    f"  - {failure.test}: {_redact_secrets(failure.message)}"
-                )
-    elif test_step is not None:
-        typer.echo(f"Status: {test_step.status.value.upper()}")
-        if test_step.error_message:
-            typer.echo(f"Reason: {_redact_secrets(test_step.error_message)}")
-    else:
-        typer.echo("Not run")
 
     typer.echo("\nEVALUATION:")
     if attempt.evaluation_status is not None:
@@ -229,13 +213,7 @@ def run(
 
     for attempt in result.attempts:
         if isinstance(attempt, AttemptRecord) and attempt.attempt_number not in displayed_attempts:
-            _echo_attempt_diagnostics(attempt)
-
-    for attempt in result.attempts:
-        if (
-            isinstance(attempt, AttemptRecord)
-            and attempt.attempt_number not in displayed_attempts
-        ):
+            displayed_attempts.add(attempt.attempt_number)
             _echo_attempt_diagnostics(attempt)
 
     typer.echo(f"\nStatus: {result.status.value.upper()}")

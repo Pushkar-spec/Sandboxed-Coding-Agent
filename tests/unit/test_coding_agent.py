@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import cast
 from unittest.mock import Mock, create_autospec
 
 import pytest
@@ -13,6 +14,12 @@ from codeagent.application.execution.retry_feedback_builder import RetryFeedback
 from codeagent.application.repository_discovery.discovery import RepositoryDiscovery
 from codeagent.application.repository_discovery.models import (
     RepositoryContext,
+)
+from codeagent.application.repository_file_applier import (
+    FileApplicationConflictError,
+    FileApplicationSecurityError,
+    FileSnapshot,
+    RepositoryFileApplier,
 )
 from codeagent.application.task_analyzer import TaskAnalyzer
 from codeagent.domain.model import (
@@ -52,6 +59,9 @@ def repository_context() -> RepositoryContext:
     return RepositoryContext(
         root=Path("project"),
         task="Implement user authentication",
+        discovered_files=(Path("src/auth.py"),),
+        readable_files=(Path("src/auth.py"),),
+        modifiable_files=(Path("src/auth.py"),),
     )
 
 
@@ -64,6 +74,7 @@ def planning_result() -> PlanningResult:
                 step_id="generate",
                 step_type=ExecutionStepType.GENERATE,
                 description="Generate authentication code",
+                target_files=("src/auth.py",),
             ),
         ),
     )
@@ -85,9 +96,15 @@ def coding_agent(
     planning_pipeline = create_autospec(PlanningPipeline, instance=True)
     execution_controller = create_autospec(ExecutionController, instance=True)
     retry_feedback_builder = create_autospec(RetryFeedbackBuilder, instance=True)
+    file_applier = create_autospec(RepositoryFileApplier, instance=True)
 
     task_analyzer.analyze.return_value = task_spec
     repository_discovery.discover.return_value = repository_context
+    file_applier.capture_snapshot.return_value = FileSnapshot(
+        target_path="src/auth.py",
+        original_bytes=b"def authenticate():\n    return False\n",
+        original_sha256="baseline-sha256",
+    )
 
     agent = CodingAgent(
         task_analyzer=task_analyzer,
@@ -96,6 +113,7 @@ def coding_agent(
         execution_controller=execution_controller,
         retry_feedback_builder=retry_feedback_builder,
         resource_policy=ResourcePolicy(),
+        file_applier=file_applier,
     )
 
     return (
@@ -550,7 +568,7 @@ def test_agent_preserves_generated_tests_and_notifies_per_attempt(
         status=RunStatus.SUCCEEDED,
         generated_code="def add(a, b):\n    return a + b",
         generated_tests="def test_add():\n    assert add(2, 3) == 5",
-        solution_target_files=("calculator.py",),
+        solution_target_files=("src/auth.py",),
         evaluation_status=EvaluationStatus.PASSED,
         evaluation_report=EvaluationReport(passed=True),
         execution_duration_s=1.0,
@@ -587,3 +605,239 @@ def test_agent_preserves_generated_tests_and_notifies_per_attempt(
     assert result.attempts[0].generated_tests == "def test_add():\n    assert add(2, 3) == 5"
     assert result.attempts[0].solution_target_files == ("calculator.py",)
     assert result.attempts[1].generated_tests == "def test_add():\n    assert add(2, 3) == 5"
+
+
+def test_agent_captures_snapshot_before_execution_and_applies_on_success(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, _, _, planner, controller, _ = coding_agent
+    planner.prepare.return_value = planning_result
+
+    call_order: list[str] = []
+    snapshot = FileSnapshot(
+        target_path="src/auth.py",
+        original_bytes=b"old",
+        original_sha256="old-hash",
+    )
+
+    def capture_side_effect(*args: object, **kwargs: object) -> FileSnapshot:
+        call_order.append("capture_snapshot")
+        return snapshot
+
+    def execute_side_effect(*args: object, **kwargs: object) -> ExecutionReport:
+        call_order.append("execute")
+        return ExecutionReport(
+            plan_summary="Auth",
+            status=RunStatus.SUCCEEDED,
+            generated_code="def authenticate():\n    return True\n",
+            generated_tests="def test_auth():\n    assert authenticate() is True\n",
+            solution_target_files=("src/auth.py",),
+            evaluation_status=EvaluationStatus.PASSED,
+            evaluation_report=EvaluationReport(passed=True),
+            execution_duration_s=1.0,
+        )
+
+    def apply_side_effect(*args: object, **kwargs: object) -> None:
+        call_order.append("apply")
+
+    applier_mock = cast(Mock, agent.file_applier)
+    applier_mock.capture_snapshot.side_effect = capture_side_effect
+    controller.execute.side_effect = execute_side_effect
+    applier_mock.apply.side_effect = apply_side_effect
+
+    result = agent.run("Fix auth", Path("project"))
+
+    assert result.status == RunStatus.SUCCEEDED
+    assert call_order == ["capture_snapshot", "execute", "apply"]
+
+
+def test_agent_reuses_snapshot_across_retries_and_skips_apply_on_failures(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, _, _, planner, controller, feedback_builder = coding_agent
+    planner.prepare.return_value = planning_result
+
+    failed_execution = ExecutionReport(
+        plan_summary="Attempt 1",
+        status=RunStatus.FAILED,
+        generated_code="bad code",
+        evaluation_status=EvaluationStatus.NOT_PERFORMED,
+        failure_kind=FailureKind.EXECUTION_ERROR,
+        error_message="Runtime error",
+        execution_duration_s=1.0,
+    )
+    failed_evaluation = ExecutionReport(
+        plan_summary="Attempt 2",
+        status=RunStatus.FAILED,
+        generated_code="wrong code",
+        evaluation_status=EvaluationStatus.FAILED,
+        evaluation_report=EvaluationReport(passed=False, failed_criteria=("Tests failed",)),
+        failure_kind=FailureKind.EVALUATION_FAILED,
+        error_message="Evaluation failed",
+        execution_duration_s=1.0,
+    )
+    succeeded = ExecutionReport(
+        plan_summary="Attempt 3",
+        status=RunStatus.SUCCEEDED,
+        generated_code="good code",
+        solution_target_files=("src/auth.py",),
+        evaluation_status=EvaluationStatus.PASSED,
+        evaluation_report=EvaluationReport(passed=True),
+        execution_duration_s=1.0,
+    )
+    controller.execute.side_effect = [failed_execution, failed_evaluation, succeeded]
+    feedback_builder.build.side_effect = [
+        RetryFeedback(attempt_number=1, failure_message="Runtime error"),
+        RetryFeedback(attempt_number=2, failure_message="Evaluation failed"),
+    ]
+
+    result = agent.run("Fix auth", Path("project"))
+
+    applier_mock = cast(Mock, agent.file_applier)
+    assert result.status == RunStatus.SUCCEEDED
+    assert len(result.attempts) == 3
+    applier_mock.capture_snapshot.assert_called_once()
+    applier_mock.apply.assert_called_once()
+
+
+def test_agent_never_applies_when_execution_or_evaluation_fails(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, _, _, planner, controller, feedback_builder = coding_agent
+    planner.prepare.return_value = planning_result
+
+    controller.execute.return_value = ExecutionReport(
+        plan_summary="Failed",
+        status=RunStatus.FAILED,
+        generated_code="def auth(): return False",
+        evaluation_status=EvaluationStatus.FAILED,
+        evaluation_report=EvaluationReport(passed=False),
+        failure_kind=FailureKind.EVALUATION_FAILED,
+        error_message="Evaluation failed",
+        execution_duration_s=1.0,
+    )
+    feedback_builder.build.return_value = RetryFeedback(attempt_number=1)
+
+    result = agent.run("Fix auth", Path("project"))
+
+    assert result.status == RunStatus.FAILED
+    cast(Mock, agent.file_applier).apply.assert_not_called()
+
+
+def test_agent_returns_failure_on_application_conflict_without_retry(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, _, _, planner, controller, _ = coding_agent
+    planner.prepare.return_value = planning_result
+
+    controller.execute.return_value = ExecutionReport(
+        plan_summary="Success in sandbox",
+        status=RunStatus.SUCCEEDED,
+        generated_code="def authenticate(): return True",
+        solution_target_files=("src/auth.py",),
+        evaluation_status=EvaluationStatus.PASSED,
+        evaluation_report=EvaluationReport(passed=True),
+        execution_duration_s=1.0,
+    )
+    cast(Mock, agent.file_applier).apply.side_effect = FileApplicationConflictError(
+        "Target changed concurrently"
+    )
+
+    observed: list[AttemptRecord] = []
+    result = agent.run("Fix auth", Path("project"), on_attempt_complete=observed.append)
+
+    assert result.status == RunStatus.FAILED
+    assert result.error_message == "Target changed concurrently"
+    assert len(result.attempts) == 1
+    assert controller.execute.call_count == 1
+    assert len(observed) == 1
+    assert observed[0].failure_message == "Target changed concurrently"
+
+
+def test_agent_returns_failure_on_application_security_error(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, _, _, planner, controller, _ = coding_agent
+    planner.prepare.return_value = planning_result
+    applier_mock = cast(Mock, agent.file_applier)
+    applier_mock.capture_snapshot.side_effect = FileApplicationSecurityError(
+        "Target escapes repository"
+    )
+
+    observed: list[AttemptRecord] = []
+    result = agent.run("Fix auth", Path("project"), on_attempt_complete=observed.append)
+
+    assert result.status == RunStatus.FAILED
+    assert result.error_message == "Target escapes repository"
+    assert len(observed) == 1
+    controller.execute.assert_not_called()
+    applier_mock.apply.assert_not_called()
+
+
+def test_agent_rejects_missing_generated_code_and_multiple_targets(
+    coding_agent: tuple[CodingAgent, Mock, Mock, Mock, Mock, Mock],
+    planning_result: PlanningResult,
+) -> None:
+    agent, _, _, planner, controller, _ = coding_agent
+    planner.prepare.return_value = planning_result
+
+    applier_mock = cast(Mock, agent.file_applier)
+
+    # 1. Execution succeeds without generated code
+    controller.execute.return_value = ExecutionReport(
+        plan_summary="Empty code",
+        status=RunStatus.SUCCEEDED,
+        generated_code=None,
+        solution_target_files=("src/auth.py",),
+        evaluation_status=EvaluationStatus.PASSED,
+        evaluation_report=EvaluationReport(passed=True),
+        execution_duration_s=1.0,
+    )
+    missing_code_result = agent.run("Fix auth", Path("project"))
+    assert missing_code_result.status == RunStatus.FAILED
+    assert missing_code_result.error_message is not None
+    assert "missing or empty" in missing_code_result.error_message
+    applier_mock.apply.assert_not_called()
+
+    # 2. Execution report claims multiple targets
+    controller.execute.return_value = ExecutionReport(
+        plan_summary="Too many targets",
+        status=RunStatus.SUCCEEDED,
+        generated_code="def auth(): return True",
+        solution_target_files=("src/auth.py", "src/other.py"),
+        evaluation_status=EvaluationStatus.PASSED,
+        evaluation_report=EvaluationReport(passed=True),
+        execution_duration_s=1.0,
+    )
+    multi_target_result = agent.run("Fix auth", Path("project"))
+    assert multi_target_result.status == RunStatus.FAILED
+    assert multi_target_result.error_message is not None
+    assert "more than one target" in multi_target_result.error_message
+    applier_mock.apply.assert_not_called()
+
+    # 3. Plan itself has multiple GENERATE targets (e.g. if validator bypassed)
+    multi_plan = PlanningResult(
+        plan=ExecutionPlan(
+            plan_summary="Multi target plan",
+            steps=(
+                ExecutionStep(
+                    step_id="generate",
+                    step_type=ExecutionStepType.GENERATE,
+                    description="Generate",
+                    target_files=("src/auth.py", "src/other.py"),
+                ),
+            ),
+        ),
+        sandbox_config=SandboxConfig(),
+    )
+    planner.prepare.return_value = multi_plan
+    multi_plan_result = agent.run("Fix auth", Path("project"))
+    assert multi_plan_result.status == RunStatus.FAILED
+    assert multi_plan_result.error_message is not None
+    assert "exactly one GENERATE step with one target" in multi_plan_result.error_message
+    applier_mock.apply.assert_not_called()

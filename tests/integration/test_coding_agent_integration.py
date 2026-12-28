@@ -15,6 +15,7 @@ from codeagent.application.execution.workspace_manager import ExecutionWorkspace
 from codeagent.application.repository_discovery.content_reader import FileContentReader
 from codeagent.application.repository_discovery.discovery import RepositoryDiscovery
 from codeagent.application.repository_discovery.sensitive_file_filter import SensitiveFileFilter
+from codeagent.application.repository_file_applier import RepositoryFileApplier
 from codeagent.application.task_analyzer import TaskAnalyzer
 from codeagent.application.test_suite_runner import TRUSTED_REPORT_FILENAME, TestSuiteRunner
 from codeagent.application.testing.test_execution_pipeline import TestExecutionPipeline
@@ -208,6 +209,7 @@ def _build_agent(
         execution_controller=execution_controller,
         retry_feedback_builder=RetryFeedbackBuilder(),
         resource_policy=resource_policy,
+        file_applier=RepositoryFileApplier(sensitive_file_filter=sensitive_file_filter),
     )
 
     return agent, llm, sandbox
@@ -368,6 +370,7 @@ def _build_agent_with_custom_responses(
         execution_controller=controller,
         retry_feedback_builder=RetryFeedbackBuilder(),
         resource_policy=resource_policy,
+        file_applier=RepositoryFileApplier(sensitive_file_filter=sensitive_file_filter),
     )
     return agent, sandbox
 

@@ -3,6 +3,7 @@ from unittest.mock import Mock
 import pytest
 
 from codeagent import bootstrap
+from codeagent.application.repository_file_applier import RepositoryFileApplier
 from codeagent.config import Settings
 
 
@@ -143,3 +144,11 @@ def test_create_coding_agent_wires_all_dependencies() -> None:
     assert agent.repository_discovery is not None
     assert agent.execution_controller is not None
     assert agent.retry_feedback_builder is not None
+    assert isinstance(agent.file_applier, RepositoryFileApplier)
+    assert (
+        agent.file_applier.sensitive_file_filter is agent.execution_controller.sensitive_file_filter
+    )
+    assert isinstance(agent.file_applier, RepositoryFileApplier)
+    assert (
+        agent.file_applier.sensitive_file_filter is agent.execution_controller.sensitive_file_filter
+    )
