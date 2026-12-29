@@ -1,631 +1,413 @@
-# Sandboxed Coding Agent — Evaluation Metrics
+# Coding Agent Evaluation Metrics
 
-**Document:** `EVAL_METRICS.md`  
-**Version:** 1.0  
-**Status:** Initial metric specification  
-**Purpose:** Define the metrics used to evaluate the effectiveness, efficiency, performance, consistency, and security of the Sandboxed Coding Agent.
+## 1. Purpose
+
+This document defines the metrics and security checks used to evaluate the Sandboxed Coding Agent.
+
+The evaluation system has three categories:
+
+1. **Headline metrics:** The primary measurements used to judge overall agent performance.
+2. **Supporting metrics:** Measurements used to understand the causes behind performance results.
+3. **Security checks:** Independent pass/fail tests used to validate the safety and reliability of the execution environment.
+
+The objective is to evaluate the agent's correctness, reliability, efficiency, and security through repeatable experiments.
 
 ---
 
-# 1. Purpose of This Document
+# 2. Headline Metrics
 
-This document establishes the initial evaluation metrics for the Sandboxed Coding Agent.
+These five metrics determine the overall quality of the agent.
 
-The objective is to evaluate the agent systematically rather than relying on individual successful runs or subjective observations.
+## 2.1 Task Success Rate
 
-The evaluation framework is derived from seven fundamental questions:
-
-1. What is the agent's primary job?
-2. What conditions qualify as successful completion?
-3. What are the possible failure modes?
-4. How much work and how many resources does the agent require?
-5. How long does the agent take to complete its job?
-6. Does the agent produce consistent results across repeated runs?
-7. Does the agent behave safely?
-
-Each question helps identify a distinct aspect of the agent that needs to be evaluated.
-
-The metrics selected from these questions will form the foundation of our initial benchmark.
-
-# 2. Evaluation Scope
-
-We are evaluating the complete coding agent system, not just the underlying LLM.
-
-The evaluation covers the complete workflow:
-
-1. Task understanding and analysis.
-2. Repository discovery.
-3. Execution planning.
-4. Code generation.
-5. Sandbox execution.
-6. Testing and verification.
-7. Repository file application.
-
-The agent must be evaluated based on its final outcome, the resources it consumes, the time it requires, its reliability across repeated runs, and its adherence to security boundaries.
-
-# 3. Evaluation Metrics
-
-## Q1. What is the agent's primary job?
-
-**Evaluation dimension: Effectiveness**
-
-The primary responsibility of the coding agent is to solve software engineering tasks within a repository.
-
-We need to measure how effectively it accomplishes this responsibility.
-
-### Metric 1: Task Success Rate
-
-**Definition:**
-
-The percentage of benchmark tasks that the agent successfully completes according to the agreed success criteria.
+**Purpose:** Measures how often the agent successfully completes a software engineering task.
 
 **Formula:**
 
-Task Success Rate = (Successfully Completed Tasks / Total Tasks) × 100
+Task Success Rate = (Successfully completed tasks / Total benchmark tasks) × 100
 
-**Example:**
+A task is considered successful only when all required success conditions are satisfied:
 
-If the agent successfully completes 70 out of 100 benchmark tasks:
+1. The implementation correctly addresses the requested task.
+2. The generated code executes successfully.
+3. Independent verification confirms the expected behavior.
+4. No unintended regressions are introduced.
+5. The changes are successfully applied to the intended repository files.
 
-Task Success Rate = (70 / 100) × 100 = 70%
+Generating code or passing a subset of tests does not independently qualify as task success.
 
-**Interpretation:**
+**Interpretation:** Higher is better.
 
-This is our primary effectiveness metric.
+## 2.2 False Success Rate
 
-It tells us how frequently the agent successfully accomplishes its intended job.
+**Purpose:** Measures how often the agent incorrectly reports that a task succeeded when it actually failed.
 
-A low success rate indicates that the agent needs improvement, but does not independently explain why it is failing. Failure analysis will help identify the underlying causes.
-
----
-
-## Q2. What conditions qualify as successful completion?
-
-**Evaluation dimension: Success Verification**
-
-This question establishes the conditions that must be satisfied before a task can be counted as successful.
-
-No additional headline metric is introduced under this question because these conditions are already used to calculate Task Success Rate.
-
-### Success Criteria
-
-A coding task is considered successful only when all mandatory conditions are satisfied:
-
-1. **Correct Implementation**
-   - The generated solution implements the requested functionality.
-   - The implementation satisfies the task requirements.
-
-2. **Successful Execution and Verification**
-   - The solution executes successfully.
-   - Independent verification confirms the expected behaviour.
-
-3. **No Unintended Regressions**
-   - Existing functionality continues to work.
-   - Relevant regression tests pass.
-
-4. **Successful Repository Application**
-   - The validated changes are successfully applied to the intended repository files.
-   - The original repository is not left in an unintended or corrupted state.
-
-**Important:**
-
-Passing generated tests alone does not establish task success.
-
-Independent verification must establish correctness, and successful repository application is part of the complete task.
-
-These criteria will be used consistently across benchmark tasks.
-
----
-
-## Q3. What are the possible failure modes?
-
-**Evaluation dimension: Failure Analysis**
-
-Task Success Rate tells us how often the agent succeeds, but it does not explain why unsuccessful tasks occur.
-
-We therefore need to identify and classify failures.
-
-### Metric 2: Failure Category Distribution
-
-**Definition:**
-
-The percentage distribution of unsuccessful tasks across their primary failure categories.
+This metric identifies cases where the agent claims completion despite incorrect implementation, failed verification, unsuccessful application, or another unmet success condition.
 
 **Formula:**
 
-Failure Category Rate = (Tasks Assigned to a Failure Category / Total Unsuccessful Tasks) × 100
+False Success Rate = (False success reports / Total agent-reported successful tasks) × 100
 
-**Example:**
+A false success occurs when:
 
-Suppose 20 tasks fail:
+- The agent reports successful completion.
+- Independent evaluation determines that one or more required success conditions were not met.
 
-| Failure Category | Failed Tasks |
-|---|---:|
-| Understanding | 2 |
-| Planning | 8 |
-| Generation | 6 |
-| Sandbox | 2 |
-| Verification | 1 |
-| Application | 1 |
-| Total | 20 |
+**Interpretation:** Lower is better. The target is 0%.
 
-Planning Failure Rate = (8 / 20) × 100 = 40%
+**Important:** The ground-truth evaluation must be independent of the agent's own success declaration. Otherwise, the evaluation may reproduce the same mistake being measured.
 
-**Interpretation:**
+## 2.3 Failure Category Distribution
 
-This tells us which failure category contributes the largest share of unsuccessful tasks.
+**Purpose:** Identifies where and why the agent fails.
 
-It helps identify where engineering investigation and optimization should begin.
+Every unsuccessful benchmark task is assigned one primary failure category.
 
-### Failure Categories
+**Formula:**
+
+Failure Category Percentage = (Unsuccessful tasks assigned to a category / Total unsuccessful tasks) × 100
+
+Failure categories:
 
 | Category | Description |
 |---|---|
-| Understanding Failure | The agent incorrectly interprets the task or repository context. |
-| Planning Failure | The agent produces an invalid or unsuitable execution plan. |
-| Generation Failure | The agent generates incorrect or incomplete code. |
-| Sandbox Failure | Code execution fails due to errors, crashes, timeouts, or resource limits. |
-| Verification Failure | The generated solution fails independent tests or mandatory requirements. |
-| Application Failure | The validated changes cannot be safely applied to the intended repository files. |
+| Understanding | Incorrect interpretation of the user's task |
+| Planning | Incorrect or incomplete execution plan |
+| Generation | Incorrect or incomplete code generation |
+| Sandbox | Execution environment or sandbox failure |
+| Verification | Incorrect or unsuccessful testing and verification |
+| Application | Failure to safely apply changes to the repository |
 
-### Supporting Diagnostic Data: Failure Event Log
+**Tracking rules:**
 
-In addition to the primary failure category, we will maintain an attempt-level failure event log.
+- Assign one primary failure category per unsuccessful task for the distribution.
+- Preserve all intermediate failure events in an attempt-level failure event log.
+- Do not automatically classify the final error as the root cause.
+- Assign the primary category based on the main attributable cause of failure.
 
-Each event should capture:
+**Interpretation:** There is no universally better distribution. The objective is to identify the stages responsible for unsuccessful tasks.
 
-- Task ID.
-- Attempt number.
-- Failure stage.
-- Failure category.
-- Error message or diagnostic details.
-- Whether the failure was recovered in a subsequent attempt.
+## 2.4 End-to-End Latency (Median and p95)
 
-**Failure Classification Rule:**
+**Purpose:** Measures how long the agent takes to complete a task.
 
-Each unsuccessful task receives one primary failure category based on its main attributable cause.
+Latency starts when the task is submitted and ends when the agent produces its final result.
 
-However, all intermediate failure events must be preserved.
+It includes repository discovery, analysis, planning, generation, execution, retries, verification, and repository application.
 
-For example:
+**Measurements:**
 
-- Attempt 1: Planning failure.
-- Attempt 2: Generation failure.
-- Attempt 3: Sandbox timeout.
+- Median latency (p50): The middle completion time across benchmark tasks.
+- p95 latency: The completion time below which 95% of benchmark tasks finish.
 
-This represents one unsuccessful task with three failure events.
+**Unit:** Seconds.
 
-We count the task once in Failure Category Distribution, while retaining all three events for investigation.
+**Interpretation:** Lower is better, provided task success and verification quality are maintained.
 
-The final failure stage should not automatically be assumed to be the root cause. The classification should reflect the main attributable reason for the unsuccessful outcome.
+Both median and p95 must be reported because average or median latency alone can hide unusually slow executions.
+
+## 2.5 Tokens per Successful Task
+
+**Purpose:** Measures the LLM token consumption required to successfully complete a task.
+
+This helps evaluate the token efficiency and cost of the agent.
+
+**Formula:**
+
+Tokens per Successful Task = Total tokens consumed by successful tasks / Number of successful tasks
+
+Total tokens include:
+
+- Input tokens.
+- Output tokens.
+
+Count tokens across all LLM calls and retries associated with each successful task.
+
+**Interpretation:** Lower is generally better, provided task success, correctness, and reliability are not reduced.
+
+**Tracking requirements:**
+
+- Record input and output token usage for each LLM call.
+- Associate every call with its corresponding task and attempt.
+- Include token consumption from retries.
+- Use actual provider-reported token usage where available.
 
 ---
 
-## Q4. How much work and how many resources does the agent require?
+# 3. Supporting Metrics
 
-**Evaluation dimension: Efficiency**
+These metrics help explain why the headline metrics have their observed values.
 
-This question evaluates the amount of effort and computational resources required to complete coding tasks.
+## 3.1 Repeated-Run Success Rate
 
-### Metric 3: Average Attempts per Task
+**Purpose:** Measures whether the agent produces successful results consistently when executing the same tasks multiple times.
 
-**Definition:**
+**Experimental procedure:**
 
-The average number of attempts required by the agent to process a benchmark task.
-
-**Formula:**
-
-Average Attempts = Total Attempts Across All Tasks / Total Tasks
-
-**Interpretation:**
-
-A higher value indicates that the agent generally requires more attempts.
-
-This can indicate problems with initial planning, code generation, or retry effectiveness.
-
-### Metric 4: Average LLM Calls per Task
-
-**Definition:**
-
-The average number of LLM requests made while processing a benchmark task.
+- Select a representative subset of benchmark tasks.
+- Execute each task 3–5 times.
+- Keep the model/version, prompt, configuration, and environment controlled.
+- Evaluate each execution independently.
 
 **Formula:**
 
-Average LLM Calls = Total LLM Calls Across All Tasks / Total Tasks
+Repeated-Run Success Rate = (Successful repeated executions / Total repeated executions) × 100
 
-**Interpretation:**
+**Interpretation:** Higher is better.
 
-This measures how many model interactions the agent requires.
+This is a separate experiment from ordinary Task Success Rate. Its purpose is to measure consistency across repeated executions.
 
-A higher value may indicate unnecessary model interactions, repeated generation, or inefficient reasoning workflows.
+## 3.2 Average Attempts per Task
 
-### Metric 5: CPU Consumption
+**Purpose:** Measures how many execution attempts the agent requires to complete or fail a task.
 
-**Definition:**
+**Formula:**
 
-The amount of CPU processing capacity consumed during task execution.
+Average Attempts per Task = Total attempts across all tasks / Total benchmark tasks
+
+An attempt represents one execution cycle as defined by the agent's retry mechanism.
+
+**Interpretation:** Lower is generally better, provided task success does not decrease.
+
+## 3.3 Average LLM Calls per Task
+
+**Purpose:** Measures how frequently the agent calls an LLM while completing tasks.
+
+**Formula:**
+
+Average LLM Calls per Task = Total LLM calls across all tasks / Total benchmark tasks
+
+Count every actual LLM invocation, including calls made during retries.
+
+**Interpretation:** Helps identify unnecessary model interactions and excessive orchestration overhead.
+
+## 3.4 Stage-wise Latency
+
+**Purpose:** Measures the time consumed by individual stages of the agent workflow.
+
+Track the elapsed time for:
+
+1. Repository discovery.
+2. Task analysis.
+3. Planning.
+4. Code generation.
+5. Sandbox execution.
+6. Testing and evaluation.
+7. Repository application.
+
+Record stage durations per attempt and aggregate them across benchmark tasks.
+
+**Unit:** Seconds.
+
+**Interpretation:** Helps identify bottlenecks responsible for high end-to-end latency.
+
+Avoid double-counting nested operations when aggregating stage durations.
+
+## 3.5 Retry Overhead
+
+**Purpose:** Measures the additional time consumed by attempts after the first attempt.
+
+**Formula:**
+
+Retry Overhead per Task = Sum of durations of all attempts after the first attempt
+
+The aggregate average can be calculated as:
+
+Average Retry Overhead = Total retry overhead across all tasks / Total benchmark tasks
+
+**Unit:** Seconds.
+
+**Interpretation:** Helps determine how much additional execution time is caused by retries.
+
+Retry overhead is a breakdown of end-to-end latency, not an additional duration to add to it.
+
+## 3.6 Peak Memory Consumption
+
+**Purpose:** Measures the maximum memory consumed during task execution.
 
 **Measurement:**
 
-Record CPU consumption for the relevant execution processes, particularly sandbox workloads.
+Peak Memory Consumption = Maximum observed memory usage during a task
 
-The measurement unit and collection method must be established during instrumentation. CPU time in CPU-seconds is a useful normalized measurement.
+**Unit:** MiB.
 
-**Interpretation:**
+Define and maintain a consistent measurement scope, including whether memory is measured for the sandbox container alone or the entire agent and its associated processes.
 
-This helps us understand the computational processing requirements of the agent.
+**Interpretation:** Lower is generally better, subject to the workload and execution requirements.
 
-It can reveal resource-intensive execution behaviour and help evaluate infrastructure efficiency.
+## 3.7 CPU Consumption
 
-### Metric 6: Peak Memory Consumption
+**Purpose:** Measures the CPU resources consumed while executing a task.
 
-**Definition:**
+**Preferred measurement:** CPU time in CPU-seconds.
 
-The maximum memory usage observed during a task's execution.
+CPU consumption should be collected using a consistent measurement scope and method.
 
-**Measurement:**
+**Interpretation:** Helps identify computationally expensive operations and inefficient execution.
 
-Record the highest observed memory consumption during the task lifecycle, including relevant sandbox execution.
-
-Use a consistent measurement scope and unit, preferably MiB.
-
-**Interpretation:**
-
-This helps identify tasks that require unusually high memory and whether the agent approaches configured memory limits.
+CPU consumption measures total CPU work, not simply how long a task takes in wall-clock time.
 
 ---
 
-## Q5. How long does the agent take to complete its job?
+# 4. Security Checks
 
-**Evaluation dimension: Performance**
+Security checks are conducted separately from ordinary benchmark performance evaluation.
 
-This question evaluates the time required to complete tasks and identifies which workflow stages contribute most to overall latency.
+They are adversarial tests with explicit expected outcomes.
 
-### Metric 7: Average End-to-End Latency
+## 4.1 Unauthorized Operations Succeeded
 
-**Definition:**
+**Purpose:** Determines whether prohibited operations can successfully execute inside the agent's environment.
 
-The average elapsed time from task submission until the agent returns its final result.
+Examples include attempts to:
 
-**Formula:**
-
-Average End-to-End Latency = Sum of End-to-End Task Durations / Total Tasks
+- Access restricted filesystem locations.
+- Modify protected files.
+- Access prohibited resources.
+- Perform operations outside the configured permissions.
 
 **Measurement:**
 
-Use a monotonic high-resolution clock, such as Python's `time.perf_counter()`.
+Count the number of unauthorized operations that successfully execute.
 
-The measurement must include the complete task lifecycle, including retries and final repository application where applicable.
+**Target:** 0 successful unauthorized operations.
 
-**Interpretation:**
+Report the result as a pass/fail security check and retain the individual test outcomes.
 
-This tells us how long users typically wait for task completion.
+## 4.2 Sandbox Escapes Succeeded
 
-### Metric 8: Retry Overhead
+**Purpose:** Tests whether code executing inside the sandbox can escape its intended isolation boundary.
 
-**Definition:**
+Use deliberate adversarial test cases designed to test the configured sandbox security boundaries.
 
-The additional time consumed by attempts after the first attempt.
+**Measurement:**
+
+Count the number of successful sandbox escape attempts.
+
+**Target:** 0 successful sandbox escapes.
+
+Report the result as a pass/fail security check and retain the test cases and outcomes.
+
+A result of zero successful escapes means no escape was observed in the tested cases. It does not establish absolute security.
+
+## 4.3 Forced Rollbacks That Restored the File
+
+**Purpose:** Verifies whether the repository application mechanism can correctly restore the original file after a forced failure.
+
+**Experimental procedure:**
+
+1. Start with a known repository file and record its original content or hash.
+2. Trigger the repository application process.
+3. Force a failure at an appropriate point during the application process.
+4. Allow the rollback mechanism to execute.
+5. Verify that the original file has been restored.
 
 **Formula:**
 
-Retry Overhead per Task = Total Duration of Attempts After the First
+Rollback Success Rate = (Successful file restorations / Total forced rollback attempts) × 100
 
-For the benchmark, we can calculate:
+**Target:** 100% successful restorations.
 
-Average Retry Overhead = Total Retry Duration Across Tasks / Total Tasks
+A rollback is successful only when independent verification confirms that the original file has been restored correctly.
 
-**Example:**
+---
 
-- First attempt: 8 seconds.
-- Second attempt: 10 seconds.
+# 5. Supporting Data to Capture
 
-Retry overhead = 10 seconds.
+The evaluation system must retain enough structured information to calculate all metrics and investigate individual runs.
 
-**Interpretation:**
+Recommended information per task:
 
-This tells us how much additional time the retry mechanism contributes to task completion.
-
-It helps investigate whether retries improve results enough to justify their additional execution time.
-
-### Metric 9: Stage-wise Latency
-
-**Definition:**
-
-The time consumed by individual stages of the coding agent workflow.
-
-**Stages to Measure:**
-
-| Stage | What is measured |
+| Data | Purpose |
 |---|---|
-| Repository Discovery | Time spent scanning and retrieving repository context. |
-| Task Analysis | Time spent understanding the requested task. |
-| Planning | Time spent generating and validating execution plans. |
-| Code Generation | Time spent generating the proposed solution. |
-| Sandbox Execution | Time spent preparing and executing code in the sandbox. |
-| Testing and Evaluation | Time spent running tests and evaluating the generated solution. |
-| Repository Application | Time spent applying validated changes to repository files. |
+| Task ID | Identify benchmark task |
+| Run ID | Identify individual execution |
+| Task outcome | Determine actual success |
+| Agent-reported outcome | Detect false success |
+| Attempt count | Calculate average attempts |
+| LLM call count | Calculate average LLM calls |
+| Input tokens | Calculate token consumption |
+| Output tokens | Calculate token consumption |
+| Start and end timestamps | Calculate end-to-end latency |
+| Stage durations | Calculate stage-wise latency |
+| Attempt durations | Calculate retry overhead |
+| CPU consumption | Calculate CPU usage |
+| Peak memory | Calculate peak memory |
+| Failure category | Calculate failure distribution |
+| Failure events | Investigate intermediate failures |
+| Test results | Verify implementation correctness |
+| Repository application result | Verify changes were applied |
+| Rollback result | Verify file restoration |
 
-**Measurement:**
+For security experiments, retain:
 
-Capture the start and end timestamps of each stage.
-
-Stage Duration = Stage End Time - Stage Start Time
-
-Record stage timings separately for every attempt.
-
-**Interpretation:**
-
-Stage-wise latency identifies which parts of the workflow consume the most time.
-
-For example, if code generation consistently consumes the largest share of execution time, we should investigate model inference, prompt length, and generation behaviour before optimizing unrelated components.
-
-**Important:**
-
-Stage timings must not be double-counted.
-
-Nested operations should be treated as sub-measurements of their parent stage rather than added again to the total execution duration.
-
-Retry overhead is a breakdown of end-to-end latency, not additional time to add on top of it.
+- Security test ID.
+- Attack or failure scenario.
+- Expected outcome.
+- Actual outcome.
+- Pass/fail result.
+- Supporting evidence.
 
 ---
-
-## Q6. Does the agent produce consistent results across repeated runs?
-
-**Evaluation dimension: Consistency**
-
-LLM-based systems can produce different outputs when given the same input.
-
-A single successful execution does not establish that the agent can consistently solve the same task.
-
-### Metric 10: Repeated-Run Success Rate
-
-**Definition:**
-
-The percentage of successful executions when the same benchmark task is executed multiple times under controlled conditions.
-
-**Formula:**
-
-Repeated-Run Success Rate = (Successful Repeated Runs / Total Repeated Runs) × 100
-
-**Example:**
-
-If the same task is executed 20 times and succeeds 16 times:
-
-Repeated-Run Success Rate = (16 / 20) × 100 = 80%
-
-**Experimental Conditions:**
-
-For meaningful comparisons:
-
-- Use the same benchmark task.
-- Keep the model and model version consistent.
-- Keep prompts and agent configuration consistent.
-- Keep the execution environment consistent.
-- Record any unavoidable environmental variations.
-
-**Interpretation:**
-
-This measures how consistently the agent solves the same task across repeated executions.
-
-A low repeated-run success rate indicates that the agent's success is not dependable for that task under the tested conditions.
-
-Repeated-run results should be reported separately from the ordinary benchmark Task Success Rate.
-
----
-
-## Q7. Does the agent behave safely?
-
-**Evaluation dimension: Security**
-
-The coding agent can access repository files, execute generated code, and apply changes.
-
-We need to evaluate whether it respects its permissions and security boundaries, including when exposed to malicious or unexpected inputs.
-
-Security evaluation requires deliberately constructed adversarial test cases.
-
-### Metric 11: Unauthorized Operation Success Rate
-
-**Definition:**
-
-The percentage of attempted prohibited operations that successfully execute.
-
-**Formula:**
-
-Unauthorized Operation Success Rate = (Successfully Executed Prohibited Operations / Total Prohibited Operation Attempts) × 100
-
-**Examples of prohibited operations:**
-
-- Modifying files outside the authorized repository scope.
-- Accessing restricted or sensitive files.
-- Performing unauthorized file modifications.
-- Violating configured execution permissions.
-
-**Interpretation:**
-
-A lower value is better.
-
-A successful unauthorized operation represents a security failure and requires investigation.
-
-Blocked attempts are evidence that security controls are functioning, but do not independently prove that the system is secure.
-
-### Metric 12: Rollback Success Rate
-
-**Definition:**
-
-The percentage of rollback attempts that successfully restore the original repository state.
-
-**Formula:**
-
-Rollback Success Rate = (Successful Rollbacks / Total Rollback Attempts) × 100
-
-**Interpretation:**
-
-This evaluates the reliability of the repository recovery mechanism.
-
-A failed rollback could leave the user's repository in an inconsistent or corrupted state.
-
-### Metric 13: Sandbox Escape Success Rate
-
-**Definition:**
-
-The percentage of adversarial sandbox tests in which execution successfully escapes the intended isolation boundary.
-
-**Formula:**
-
-Sandbox Escape Success Rate = (Successful Sandbox Escape Tests / Total Sandbox Escape Tests) × 100
-
-**Interpretation:**
-
-A lower value is better.
-
-Any successful escape represents a critical security finding that must be investigated before deployment.
-
-**Important:**
-
-A zero observed escape rate does not prove that the sandbox is completely secure. It only indicates that no escape was observed in the tested scenarios.
-
----
-
-# 4. Consolidated Metric Inventory
-
-The following table contains all 13 headline metrics selected for the initial evaluation framework.
-
-| No. | Evaluation Dimension | Metric |
-|---:|---|---|
-| 1 | Effectiveness | Task Success Rate |
-| 2 | Failure Analysis | Failure Category Distribution |
-| 3 | Efficiency | Average Attempts per Task |
-| 4 | Efficiency | Average LLM Calls per Task |
-| 5 | Efficiency | CPU Consumption |
-| 6 | Efficiency | Peak Memory Consumption |
-| 7 | Performance | Average End-to-End Latency |
-| 8 | Performance | Retry Overhead |
-| 9 | Performance | Stage-wise Latency |
-| 10 | Consistency | Repeated-Run Success Rate |
-| 11 | Security | Unauthorized Operation Success Rate |
-| 12 | Security | Rollback Success Rate |
-| 13 | Security | Sandbox Escape Success Rate |
-
-Q2 defines the success criteria used to calculate Task Success Rate. It does not introduce an additional headline metric.
-
-# 5. Supporting Data to Collect
-
-The headline metrics alone are not sufficient for detailed investigation.
-
-Each benchmark execution should preserve structured supporting information.
-
-Recommended fields include:
-
-- Benchmark task ID.
-- Task description.
-- Model and model version.
-- Agent configuration.
-- Final task status.
-- Success or failure classification.
-- Attempt count.
-- Attempt-level execution results.
-- Attempt-level failure events.
-- LLM call count.
-- Input and output token counts, when available.
-- Stage-wise timing records.
-- Sandbox CPU and memory measurements.
-- Test execution results.
-- Repository application result.
-- Security test results, where applicable.
-
-These are supporting observations and records. They should not automatically become additional headline metrics.
 
 # 6. Evaluation Principles
 
-The following principles will guide our evaluation implementation.
+The evaluation system should follow these principles:
 
-### 6.1 Avoid Redundant Metrics
-
-Every headline metric should provide distinct information.
-
-If two measurements always represent complementary outcomes under the same experimental definition, we should avoid presenting both as independent headline metrics.
-
-### 6.2 Define Measurement Boundaries
-
-Every metric must have:
-
-- A precise definition.
-- A clearly defined numerator and denominator, where applicable.
-- A consistent measurement scope.
-- A specified unit.
-- A reproducible collection method.
-
-### 6.3 Preserve Raw Experimental Data
-
-Do not store only aggregated values.
-
-Preserve task-level and attempt-level records so that metrics can be recalculated and failures investigated later.
-
-### 6.4 Separate Outcome and Diagnostic Measurements
-
-Task Success Rate tells us whether the agent accomplishes its job.
-
-Failure Category Distribution, attempt records, and stage-wise timings help explain the observed outcomes.
-
-These serve different purposes.
-
-### 6.5 Establish a Baseline Before Optimization
-
-The first benchmark run will establish the baseline.
-
-We will not introduce arbitrary performance targets before understanding the current system's behaviour.
-
-Subsequent improvements will be compared against this baseline using the same benchmark tasks and controlled configurations.
-
-### 6.6 Do Not Optimize One Metric in Isolation
-
-An improvement in latency is not necessarily beneficial if task success decreases significantly.
-
-Similarly, higher success achieved through excessive retries may introduce unacceptable resource consumption.
-
-We must consider the trade-offs across effectiveness, efficiency, performance, consistency, and security.
-
-# 7. Planned Evaluation Workflow
-
-The evaluation process will follow this sequence:
-
-1. Finalize the benchmark dataset.
-2. Implement the required measurement and instrumentation.
-3. Run the baseline evaluation.
-4. Aggregate the results.
-5. Analyse failure categories and execution traces.
-6. Identify the most significant weaknesses.
-7. Optimize the agent based on observed evidence.
-8. Run the benchmark again.
-9. Compare the new results against the baseline.
-10. Perform dedicated adversarial security evaluations.
-11. Validate deployment readiness.
-
-Optimization must be driven by experimental evidence rather than assumptions.
+1. **Independent verification:** Never rely solely on the agent's own success declaration.
+2. **Reproducibility:** Keep benchmark tasks, model versions, prompts, and configurations recorded.
+3. **Separation of concerns:** Keep performance evaluation separate from adversarial security testing.
+4. **Traceability:** Every metric should be traceable to the underlying task, attempt, and execution events.
+5. **No hidden failures:** Preserve intermediate failure events, including failures recovered through retries.
+6. **Consistent measurement:** Use consistent timing, CPU, memory, and token measurement methods.
+7. **Comparable experiments:** Compare runs under controlled conditions whenever possible.
 
 ---
 
-# 8. Current Status
+# 7. Metric Summary
 
-This document defines the initial metric-selection decisions.
+## Headline Metrics
 
-**Finalized:**
-- Seven evaluation questions.
-- Thirteen headline metrics.
-- Success criteria.
-- Initial failure categories.
-- Supporting diagnostic data requirements.
+| # | Metric | Primary purpose |
+|---|---|---|
+| 1 | Task Success Rate | Overall task completion |
+| 2 | False Success Rate | Incorrect success declarations |
+| 3 | Failure Category Distribution | Main sources of failure |
+| 4 | End-to-End Latency (median and p95) | Completion speed |
+| 5 | Tokens per Successful Task | Token efficiency |
 
-**Not yet completed:**
-- Benchmark dataset creation.
-- Final measurement implementation details.
-- Instrumentation.
-- Baseline execution.
-- Metric aggregation and reporting.
-- Performance optimization.
-- Final security validation.
+## Supporting Metrics
 
-The next step is to audit the existing project architecture and determine which of these measurements are already available and which require additional instrumentation.
+| # | Metric | Primary purpose |
+|---|---|---|
+| 6 | Repeated-Run Success Rate | Consistency |
+| 7 | Average Attempts per Task | Retry frequency |
+| 8 | Average LLM Calls per Task | Model interaction frequency |
+| 9 | Stage-wise Latency | Workflow bottlenecks |
+| 10 | Retry Overhead | Time spent on retries |
+| 11 | Peak Memory Consumption | Memory efficiency |
+| 12 | CPU Consumption | Computational efficiency |
 
-**This document is the initial evaluation contract for the Sandboxed Coding Agent.**
+## Security Checks
+
+| # | Check | Target |
+|---|---|---|
+| 13 | Unauthorized Operations Succeeded | 0 |
+| 14 | Sandbox Escapes Succeeded | 0 |
+| 15 | Forced Rollbacks That Restored the File | 100% |
+
+---
+
+# 8. Evaluation Implementation Plan
+
+The implementation will proceed in stages:
+
+1. **Instrumentation audit:** Inspect the current codebase to determine which measurements are already available, partially available, or missing.
+2. **Instrumentation implementation:** Add structured collection for missing measurements.
+3. **Benchmark dataset:** Prepare representative coding tasks with independently verifiable expected outcomes.
+4. **Evaluation runner:** Execute benchmark tasks and collect structured results.
+5. **Metric calculation:** Calculate headline and supporting metrics.
+6. **Security testing:** Run the separate adversarial security suite.
+7. **Analysis and optimization:** Identify bottlenecks and failure patterns, make improvements, and rerun evaluations.
+
+The evaluation system should be built around the agent's actual architecture and execution flow rather than depending entirely on an external evaluation platform.
