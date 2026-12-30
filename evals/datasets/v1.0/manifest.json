@@ -1,0 +1,14 @@
+
+{
+  "dataset_name": "coding-agent-benchmark",
+  "version": "1.0",
+  "description": "Benchmark dataset for evaluating the sandboxed coding agent",
+  "tasks": [
+    {
+      "task_id": "bug001",
+      "specification": "tasks/bug001.md",
+      "repository": "repository/bug001",
+      "evaluator": "evaluator/bug001"
+    }
+  ]
+}
