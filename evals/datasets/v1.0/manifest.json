@@ -9,6 +9,22 @@
       "specification": "tasks/bug001.md",
       "repository": "repository/bug001",
       "evaluator": "evaluator/bug001"
+    },
+    {
+      "task_id": "bug002",
+      "category": "bug fixing",
+      "difficulty": "medium",
+      "specification": "tasks/bug002.md",
+      "repository": "repository/bug002",
+      "evaluator": "evaluator/bug002"
+    },
+    {
+      "task_id": "bug003",
+      "category": "bug fixing",
+      "difficulty": "medium",
+      "specification": "tasks/bug003.md",
+      "repository": "repository/bug003",
+      "evaluator": "evaluator/bug003"
     }
   ]
 }
