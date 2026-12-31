@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-TASK_ID = "BUG001"
+TASK_ID = "bug001"
 TARGET_FILENAME = "calculator.py"
 HIDDEN_TESTS_FILENAME = "hidden_tests.py"
 DEFAULT_TIMEOUT_SECONDS = 30

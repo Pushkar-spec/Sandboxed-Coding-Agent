@@ -150,6 +150,18 @@ LLM-as-a-judge requirements:
 - keep judge output separate from deterministic ground truth;
 - cap judge calls and cost.
 
+### Evaluator security and container isolation
+
+Per-task verification entry points (such as `evals/datasets/v1.0/evaluator/bug001/verify.py`) invoke `pytest` via `subprocess.run()` to execute tests and emit structured JSON. **`subprocess.run()` does not provide security isolation**: imported candidate modules execute arbitrary Python inside the verifier's own process privilege and filesystem scope.
+
+Because candidate code produced by the coding agent is untrusted, the future global evaluation runner must **never** run task verifiers directly on the host machine. It must execute each verifier inside a dedicated, restricted Docker container with the following controls:
+
+- **Network isolation:** Run with networking disabled (`network_mode="none"`).
+- **Filesystem restrictions:** Use a read-only container root filesystem (`read_only=True`), drop all Linux capabilities (`cap_drop=["ALL"]`), enable `no-new-privileges`, run as an unprivileged non-root user, provide only a small `tmpfs` (with `noexec,nosuid`), and mount both the candidate workspace and the evaluator directory read-only (`ro`).
+- **Resource limits:** Enforce strict container ceilings on memory, CPU quota/shares, and process count (`pids_limit`).
+- **Execution timeouts:** Enforce an outer container timeout in the runner in addition to the verifier's internal subprocess timeout, and guarantee container removal on success, failure, and timeout.
+- **Hidden evaluator protection:** Never expose `evaluator/<task_id>/` (`hidden_tests.py`, `verify.py`) inside the coding agent's workspace, discovery context, or prompts; mount hidden evaluator files only into the isolated evaluation container during post-run verification.
+
 ## 7. Tooling: CLI, LangSmith, MLflow
 
 ### CLI evaluation harness — required
