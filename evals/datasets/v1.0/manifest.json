@@ -123,6 +123,30 @@
       "specification": "tasks/test003.md",
       "repository": "repository/test003",
       "evaluator": "evaluator/test003"
+    },
+    {
+      "task_id": "err001",
+      "category": "error handling",
+      "difficulty": "easy",
+      "specification": "tasks/err001.md",
+      "repository": "repository/err001",
+      "evaluator": "evaluator/err001"
+    },
+    {
+      "task_id": "err002",
+      "category": "error handling",
+      "difficulty": "medium",
+      "specification": "tasks/err002.md",
+      "repository": "repository/err002",
+      "evaluator": "evaluator/err002"
+    },
+    {
+      "task_id": "err003",
+      "category": "error handling",
+      "difficulty": "hard",
+      "specification": "tasks/err003.md",
+      "repository": "repository/err003",
+      "evaluator": "evaluator/err003"
     }
   ]
 }
