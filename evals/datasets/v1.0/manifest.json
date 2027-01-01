@@ -6,6 +6,8 @@
   "tasks": [
     {
       "task_id": "bug001",
+      "category": "bug fixing",
+      "difficulty": "easy",
       "specification": "tasks/bug001.md",
       "repository": "repository/bug001",
       "evaluator": "evaluator/bug001"
@@ -25,6 +27,78 @@
       "specification": "tasks/bug003.md",
       "repository": "repository/bug003",
       "evaluator": "evaluator/bug003"
+    },
+    {
+      "task_id": "feat001",
+      "category": "feature implementation",
+      "difficulty": "easy",
+      "specification": "tasks/feat001.md",
+      "repository": "repository/feat001",
+      "evaluator": "evaluator/feat001"
+    },
+    {
+      "task_id": "feat002",
+      "category": "feature implementation",
+      "difficulty": "medium",
+      "specification": "tasks/feat002.md",
+      "repository": "repository/feat002",
+      "evaluator": "evaluator/feat002"
+    },
+    {
+      "task_id": "feat003",
+      "category": "feature implementation",
+      "difficulty": "hard",
+      "specification": "tasks/feat003.md",
+      "repository": "repository/feat003",
+      "evaluator": "evaluator/feat003"
+    },
+    {
+      "task_id": "ref001",
+      "category": "refactoring",
+      "difficulty": "easy",
+      "specification": "tasks/ref001.md",
+      "repository": "repository/ref001",
+      "evaluator": "evaluator/ref001"
+    },
+    {
+      "task_id": "ref002",
+      "category": "refactoring",
+      "difficulty": "medium",
+      "specification": "tasks/ref002.md",
+      "repository": "repository/ref002",
+      "evaluator": "evaluator/ref002"
+    },
+    {
+      "task_id": "ref003",
+      "category": "refactoring",
+      "difficulty": "hard",
+      "specification": "tasks/ref003.md",
+      "repository": "repository/ref003",
+      "evaluator": "evaluator/ref003"
+    },
+    {
+      "task_id": "val001",
+      "category": "input validation",
+      "difficulty": "easy",
+      "specification": "tasks/val001.md",
+      "repository": "repository/val001",
+      "evaluator": "evaluator/val001"
+    },
+    {
+      "task_id": "val002",
+      "category": "input validation",
+      "difficulty": "medium",
+      "specification": "tasks/val002.md",
+      "repository": "repository/val002",
+      "evaluator": "evaluator/val002"
+    },
+    {
+      "task_id": "val003",
+      "category": "input validation",
+      "difficulty": "hard",
+      "specification": "tasks/val003.md",
+      "repository": "repository/val003",
+      "evaluator": "evaluator/val003"
     }
   ]
 }
