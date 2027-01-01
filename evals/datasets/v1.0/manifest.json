@@ -99,6 +99,30 @@
       "specification": "tasks/val003.md",
       "repository": "repository/val003",
       "evaluator": "evaluator/val003"
+    },
+    {
+      "task_id": "test001",
+      "category": "test engineering",
+      "difficulty": "easy",
+      "specification": "tasks/test001.md",
+      "repository": "repository/test001",
+      "evaluator": "evaluator/test001"
+    },
+    {
+      "task_id": "test002",
+      "category": "test engineering",
+      "difficulty": "medium",
+      "specification": "tasks/test002.md",
+      "repository": "repository/test002",
+      "evaluator": "evaluator/test002"
+    },
+    {
+      "task_id": "test003",
+      "category": "test engineering",
+      "difficulty": "hard",
+      "specification": "tasks/test003.md",
+      "repository": "repository/test003",
+      "evaluator": "evaluator/test003"
     }
   ]
 }
